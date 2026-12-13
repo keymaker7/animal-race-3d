@@ -1,6 +1,8 @@
 # 의존성 및 로컬 캐시
 node_modules/
 .gstack/
+.netlify/
+_site/
 .DS_Store
 *.local
 *.log

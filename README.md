@@ -2,8 +2,9 @@
 
 초등 교실 전자칠판·태블릿·모바일 어디서나 재미있고 공정하게 모둠/개인 발표 순서를 정하고, 발표 타이머까지 한 화면에서 진행할 수 있는 **풀 3D 동물 달리기 웹앱**입니다.
 
-- **라이브 바로가기**: [https://keymaker7.github.io/animal-race-3d/](https://keymaker7.github.io/animal-race-3d/)
-- **오프라인 단일 HTML 다운로드**: [`dist/animal-race-3d-single.html`](https://keymaker7.github.io/animal-race-3d/dist/animal-race-3d-single.html) (인터넷 없는 교실에서도 파일 하나만 열면 100% 작동)
+- **Netlify 라이브 바로가기**: [https://animal-race-3d.netlify.app](https://animal-race-3d.netlify.app)
+- **GitHub Pages 미러**: [https://keymaker7.github.io/animal-race-3d/](https://keymaker7.github.io/animal-race-3d/)
+- **오프라인 단일 HTML 다운로드**: [`dist/animal-race-3d-single.html`](https://animal-race-3d.netlify.app/dist/animal-race-3d-single.html) (인터넷 없는 교실에서도 파일 하나만 열면 100% 작동)
 
 ## ✨ 주요 기능
 
