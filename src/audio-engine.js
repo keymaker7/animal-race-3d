@@ -13,22 +13,104 @@
     return node;
   }
 
-  function unlock() {
+  let priming = false, silentLoop = null, pulsed = false, recoveryTimer = null;
+
+  function playbackSession() {
+    try {
+      const session = root.navigator?.audioSession;
+      if (session && session.type !== 'playback') session.type = 'playback';
+    } catch { /* 오디오 세션 변경을 지원하지 않는 브라우저 */ }
+  }
+
+  const interrupted = () => context?.state === 'interrupted' || context?.state === 'suspended';
+  function clearRecovery() {
+    if (recoveryTimer !== null) root.clearTimeout(recoveryTimer);
+    recoveryTimer = null;
+  }
+  function recover() {
+    if (!interrupted()) { clearRecovery(); return; }
+    if (root.document?.hidden) return;
+    try { context.resume()?.catch(() => {}); } catch { /* 다음 탭에서도 재시도한다. */ }
+    // 음성 중계 뒤 복구 요청이 계속 대기 중이면 미리 준비한 오디오 요소로 넘긴다.
+    if (songSource && interrupted() && recoveryTimer === null && root.setTimeout) {
+      const token = session;
+      recoveryTimer = root.setTimeout(() => {
+        recoveryTimer = null;
+        if (token !== session || !songSource || !interrupted() || root.document?.hidden) return;
+        stopSource();
+        playElement(token);
+      }, 650);
+    }
+  }
+
+  function ensureContext() {
     const Audio = root.AudioContext || root.webkitAudioContext;
     if (!Audio) return false;
     try {
       if (!context || context.state === 'closed') {
         context = new Audio();
-        effectsBus = bus(.7);
+        effectsBus = bus(config.sfxOn ? .7 : 0);
         noise = null;
+        pulsed = false;
+        context.onstatechange = () => {
+          if (playing || priming) recover();
+        };
       }
-      if (context.state === 'suspended' || context.state === 'interrupted') {
-        context.resume()?.catch(() => {});
-      }
+      recover();
       return true;
     } catch {
       return false;
     }
+  }
+
+  // 탭 처리 중에 장치를 깨운다. 효과음 재생 때마다 예열을 반복하지 않는다.
+  function unlock() {
+    playbackSession();
+    const retry = interrupted();
+    const ready = ensureContext();
+    if (ready && (!pulsed || retry) && context.createBuffer) {
+      try {
+        const pulse = context.createBufferSource();
+        pulse.buffer = context.createBuffer(1, 1, context.sampleRate);
+        pulse.connect(context.destination);
+        pulse.start(0);
+        pulsed = true;
+      } catch { /* 일부 구형 기기에서는 오디오 요소만 사용할 수 있다. */ }
+    }
+    if (config.bgmOn && config.bgmMode === 'song') {
+      if (ready) prepareSong();
+      if (!playing) warmElement();
+      else if (retryOnTap) {
+        // 대체 재생까지 거절됐다면 다음 탭 안에서 같은 요소를 바로 재생한다.
+        halt();
+        playElement(session);
+      }
+    }
+    return ready;
+  }
+
+  function endPrime() {
+    priming = false;
+    if (!silentLoop) return;
+    silentLoop.source.stop();
+    silentLoop.source.disconnect();
+    silentLoop.gain.disconnect();
+    silentLoop = null;
+  }
+  function primeBgm() {
+    endPrime();
+    priming = true;
+    if (!unlock() || !config.bgmOn || config.bgmMode === 'off') return;
+    // 카운트다운 동안 장치는 유지하되 테마송은 출발 신호에서 처음부터 재생한다.
+    try {
+      const loop = context.createBufferSource();
+      loop.buffer = context.createBuffer(1, 128, context.sampleRate);
+      loop.loop = true;
+      const gain = bus(.0001);
+      loop.connect(gain);
+      loop.start(0);
+      silentLoop = { source: loop, gain };
+    } catch { /* 무음 루프가 없어도 출발 시 복구를 시도한다. */ }
   }
 
   // 모든 악기의 음량을 짧게 올렸다 내리며 음의 시작과 끝에서 잡음을 줄인다.
@@ -101,7 +183,7 @@
     }
   }
   function synth() {
-    if (timer !== null || !unlock()) return;
+    if (timer !== null || !ensureContext()) return;
     musicBus = bus(.52);
     nextTime = context.currentTime + .01;
     step = 0;
@@ -109,70 +191,134 @@
     timer = root.setInterval(schedule, 25);
   }
 
-  let songSource=null, songPlayer=null, decodedSong=null;
-  const songRate=()=>finalLap?1.14:1;
-  function stopSong() {
-    if(songSource){
-      songSource.stop();
-      songSource.disconnect();
-      songSource=null;
+  let songSource = null, songPlayer = null, decodedSong = null;
+  let warmed = false, warming = false, usingPlayer = false, retryOnTap = false;
+  const songRate = () => finalLap ? 1.14 : 1;
+  const songUri = () => core.BGM_TRACK_DATA_URI || 'src/assets/animal-race-theme.mp3';
+
+  function decode(ctx, bytes) {
+    // 구형 사파리의 콜백 방식과 최신 브라우저의 Promise 방식을 한 번의 호출로 처리한다.
+    return new Promise((resolve, reject) => {
+      ctx.decodeAudioData(bytes, resolve, reject)?.then(resolve, reject);
+    });
+  }
+  async function loadSong(ctx) {
+    const uri = songUri();
+    if (/^data:audio\/[^,]*;base64,/i.test(uri)) {
+      const binary = root.atob(uri.slice(uri.indexOf(',') + 1));
+      const bytes = new Uint8Array(binary.length);
+      for (let i = 0; i < bytes.length; i++) bytes[i] = binary.charCodeAt(i);
+      return decode(ctx, bytes.buffer);
     }
-    if(songPlayer){
-      songPlayer.onerror=null;
+    const response = await root.fetch(uri);
+    if (!response.ok) throw new Error('테마송을 읽을 수 없습니다.');
+    return decode(ctx, await response.arrayBuffer());
+  }
+  function prepareSong() {
+    if (!context?.decodeAudioData) return null;
+    // 미리 읽기가 실패해도 탭 이벤트에서 처리되지 않은 예외를 남기지 않는다.
+    decodedSong ||= loadSong(context).catch(() => null);
+    return decodedSong;
+  }
+  function getPlayer() {
+    if (!songPlayer) {
+      const el = new root.Audio(songUri());
+      el.playsInline = true;
+      el.preload = 'auto';
+      el.loop = true;
+      songPlayer = el;
+    }
+    return songPlayer;
+  }
+  async function warmElement() {
+    if (!root.Audio || warmed || warming || usingPlayer) return;
+    warming = true;
+    try {
+      const el = getPlayer();
+      el.muted = true;
+      await el.play();
+      warmed = true;
+      // 늦게 끝난 예열이 이미 시작된 실제 재생을 멈추지 않게 한다.
+      if (!usingPlayer) {
+        el.pause();
+        el.currentTime = 0;
+      }
+    } catch { /* 첫 제스처가 거절되면 다음 탭에서 다시 준비한다. */ }
+    finally { warming = false; }
+  }
+  function stopSource() {
+    clearRecovery();
+    if (!songSource) return;
+    songSource.stop();
+    songSource.disconnect();
+    songSource = null;
+    musicBus?.disconnect();
+    musicBus = null;
+  }
+  function stopSong() {
+    stopSource();
+    if (usingPlayer) {
+      usingPlayer = false;
+      songPlayer.onerror = null;
       songPlayer.pause();
-      songPlayer=null;
     }
   }
 
-  // 로딩 중에 경주가 중단되거나 음악이 바뀌면 이전 요청은 재생하지 않는다.
-  async function song() {
-    const token=session;
-    const uri=core.BGM_TRACK_DATA_URI || 'src/assets/animal-race-theme.mp3';
-    if(unlock() && context.decodeAudioData && root.fetch){
-      try {
-        decodedSong ||= root.fetch(uri).then(response=>{
-          if(!response.ok)throw new Error('테마송을 읽을 수 없습니다.');
-          return response.arrayBuffer();
-        }).then(bytes=>context.decodeAudioData(bytes));
-        const buffer=await decodedSong;
-        if(token!==session)return;
-        const source=context.createBufferSource();
-        source.buffer=buffer;
-        source.loop=true;
-        const meta=core.BGM_TRACK_META;
-        if(meta?.loopEndSec){
-          // 브라우저가 인코더의 앞쪽 무음을 이미 제거한 경우에는 다시 자르지 않는다.
-          const delay=meta.encoderDelaySamples/meta.sampleRate;
-          source.loopStart=buffer.duration-meta.loopEndSec>=delay-.0001 ? delay : 0;
-          source.loopEnd=Math.min(buffer.duration,source.loopStart+meta.loopEndSec);
-        }
-        source.playbackRate.value=songRate();
-        musicBus=bus(.52);
-        source.connect(musicBus);
-        source.start(0,source.loopStart);
-        songSource=source;
-        return;
-      } catch {
-        decodedSong=null;
-        if(token!==session)return;
-        musicBus?.disconnect();
-        musicBus=null;
-      }
-    }
-    function fallback(){
-      if(token!==session)return;
+  async function playElement(token) {
+    function fallback() {
+      if (token !== session) return;
       halt();
       synth();
     }
-    if(!root.Audio)return fallback();
+    if (!root.Audio) return fallback();
     try {
-      const player=songPlayer=new root.Audio(uri);
-      player.loop=true;
-      player.volume=.52;
-      player.playbackRate=songRate();
-      player.onerror=fallback;
-      await player.play();
-    } catch { fallback(); }
+      const el = getPlayer();
+      usingPlayer = true;
+      el.onerror = fallback;
+      el.currentTime = 0;
+      el.muted = false;
+      el.volume = .52;
+      el.playbackRate = songRate();
+      await el.play();
+    } catch (error) {
+      if (token !== session) return;
+      fallback();
+      retryOnTap = error?.name === 'NotAllowedError';
+    }
+  }
+
+  // 로딩 중 경주가 중단되거나 음악이 바뀌면 이전 요청은 재생하지 않는다.
+  async function song() {
+    const token = session;
+    if (ensureContext()) {
+      const buffer = await prepareSong();
+      if (token !== session) return;
+      if (buffer) {
+        try {
+          const source = context.createBufferSource();
+          source.buffer = buffer;
+          source.loop = true;
+          const meta = core.BGM_TRACK_META;
+          if (meta?.loopEndSec) {
+            // 인코더의 앞쪽 무음이 이미 제거된 경우에는 다시 자르지 않는다.
+            const delay = meta.encoderDelaySamples / meta.sampleRate;
+            source.loopStart = buffer.duration - meta.loopEndSec >= delay - .0001 ? delay : 0;
+            source.loopEnd = Math.min(buffer.duration, source.loopStart + meta.loopEndSec);
+          }
+          source.playbackRate.value = songRate();
+          musicBus = bus(.52);
+          source.connect(musicBus);
+          source.start(0, source.loopStart);
+          songSource = source;
+          recover();
+          return;
+        } catch {
+          musicBus?.disconnect();
+          musicBus = null;
+        }
+      } else decodedSong = null;
+    }
+    playElement(token);
   }
 
   // 유튜브를 직접 선택한 경우에만 외부 플레이어를 불러온다.
@@ -196,6 +342,8 @@
   }
   function halt() {
     session++;
+    retryOnTap = false;
+    endPrime();
     stopSong();
     if (timer !== null) root.clearInterval(timer);
     timer = null;
@@ -253,6 +401,7 @@
     else synth();
   }
   function startBgm() {
+    playbackSession();
     playing = true;
     playMode();
   }
@@ -265,7 +414,7 @@
     if(finalLap===Boolean(value))return;
     finalLap=Boolean(value);
     if(songSource)songSource.playbackRate.value=songRate();
-    if(songPlayer)songPlayer.playbackRate=songRate();
+    if(usingPlayer)songPlayer.playbackRate=songRate();
   }
 
   // 파형, 음높이, 음 간격, 지속 시간, 마지막 주파수 비율을 지정한다.
@@ -286,7 +435,7 @@
   };
   function playSfx(type) {
     const sound = effects[type === 'spurt' ? 'boost' : type];
-    if (!config.sfxOn || !Array.isArray(sound) || !unlock()) return;
+    if (!config.sfxOn || !Array.isArray(sound) || !ensureContext()) return;
     const [wave, notes, gap, length, slide] = sound;
     const now = context.currentTime;
     notes.forEach((hz, i) => {
@@ -323,6 +472,7 @@
       line.onend = line.onerror = () => {
         if (speaking !== line) return;
         speaking = null;
+        if (playing || priming) recover();
         const next = queued;
         queued = null;
         if (next) say(next);
@@ -341,8 +491,9 @@
     if (['song', 'synth', 'youtube', 'off'].includes(input.bgmMode)) config.bgmMode = input.bgmMode;
     if (!config.ttsOn) stopSpeech();
     if (effectsBus) effectsBus.gain.value = config.sfxOn ? .7 : 0;
+    if (priming && (!config.bgmOn || config.bgmMode === 'off')) endPrime();
     if (playing && (bgmOn !== config.bgmOn || bgmMode !== config.bgmMode)) playMode();
   }
-  core.audio = { unlock, setConfig, getConfig: () => ({ ...config }),
+  core.audio = { unlock, primeBgm, setConfig, getConfig: () => ({ ...config }),
     startBgm, stopBgm, setFinalLap, playSfx, say, stopSpeech };
 })(typeof window === 'undefined' ? globalThis : window);

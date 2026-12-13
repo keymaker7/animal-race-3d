@@ -326,8 +326,7 @@ body[data-phase="podium"] .stacked-tags .runner-tag b{padding:.04em .38em}
  #podiumTools button{font-size:.88rem;padding:.6em .58em}
 }
 @media(max-width:760px) and (orientation:portrait){
- #podiumTools{left:50%;bottom:calc(54dvh + 5px);max-width:99vw;gap:.14rem;padding:.29rem}
- #podiumTools button{font-size:clamp(10px,3.18vw,14px);padding:.71em .53em}
+ #podiumTools{left:50%;bottom:calc(54dvh + 5px);max-width:calc(100% - 20px);gap:.14rem;padding:.29rem}
  .panel-closed #podiumTools{bottom:calc(10px + env(safe-area-inset-bottom))}
  #result{height:54dvh;display:grid;grid-template-columns:minmax(0,1fr) auto;align-content:start;gap:.43rem;overscroll-behavior:contain}
  #result>*{grid-column:1/-1}
@@ -401,8 +400,18 @@ body[data-phase="replay"] #cameras button:hover:not([aria-pressed=true]){backgro
 }
 @media(max-width:760px) and (orientation:portrait){
  body[data-phase="replay"] .board{max-height:none}
- #podiumTools button{font-size:clamp(9px,2.88vw,14px);padding:.72em .34em}
+ #podiumTools button{font-size:clamp(11px,2.78vw,14px);padding:.72em .34em}
  #panelReplay,.result-actions .exclude{font-size:clamp(11px,3.3vw,14px)}
+}
+/* 세로 휴대폰은 보기 선택과 실행 버튼을 두 줄로 나눠 터치 여백을 확보한다. */
+@media(max-width:480px) and (orientation:portrait){
+ #podiumTools{
+  display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:5px;padding:6px;
+  width:calc(100% - 2 * max(10px,env(safe-area-inset-left),env(safe-area-inset-right)));
+  -webkit-text-size-adjust:100%;text-size-adjust:100%
+ }
+ #podiumTools .segments{grid-column:1/-1;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:5px}
+ #podiumTools button{min-width:0;min-height:clamp(34px,10vw,42px);font-size:clamp(12px,3.72vw,16px);padding:.32em .2em}
 }
 @media(max-width:620px){
  body[data-phase="replay"] #transport{font-size:clamp(11px,3.39vw,15px);padding:.42rem .54rem;gap:.32rem}

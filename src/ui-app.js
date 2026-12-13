@@ -196,7 +196,13 @@
       else await document.documentElement.requestFullscreen();
     } catch {toast('이 브라우저에서는 전체화면을 지원하지 않아요.');}
   };
-  document.addEventListener('pointerdown',()=>audio.unlock(),{once:true});
+  // 모바일은 제스처마다 중단된 오디오 세션을 다시 깨울 기회를 준다.
+  for(const type of ['touchend','click']){
+    document.addEventListener(type,()=>audio.unlock(),{passive:true});
+  }
+  document.addEventListener('visibilitychange',()=>{
+    if(!document.hidden && (phase==='countdown'||phase==='race'))audio.unlock();
+  });
   function podiumView(closeUp) {
     press($('showAll'),!closeUp);
     press($('showTop'),closeUp);
@@ -272,7 +278,8 @@
   $('cheer').onclick=cheer;
   $('start').onclick=()=>{groups=normalized(groups);save();race(groups);};
   function race(list){
-    stop();recording=core.createRaceReplay();audio.unlock();activeTeams=normalized(list);order=[];cheers=0;
+    stop();audio.primeBgm();
+    recording=core.createRaceReplay();activeTeams=normalized(list);order=[];cheers=0;
     director?.reset?.();scene.setGroups(activeTeams);view('countdown');camera('auto');
     $('cheer').disabled=true;$('cheers').textContent='0';
     $('line').textContent='출발선에 모였어요!';$('progress').firstChild.style.transform='scaleX(0)';

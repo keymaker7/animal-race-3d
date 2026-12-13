@@ -11,7 +11,7 @@ const plain = value => JSON.parse(JSON.stringify(value));
 function boot(extra = {}) {
   const local = new Map();
   const window = {
-    crypto: webcrypto,
+    crypto: webcrypto, atob,
     localStorage: { getItem: k => local.get(k), setItem: (k, v) => local.set(k, v) },
     ...extra
   };
@@ -463,10 +463,13 @@ test('로컬 저장소가 차단되어도 현재 탭에서 편집하고 경주�
 });
 
 test('기본 테마송은 내장 MP3를 한 번 디코딩하고 루프 및 막판 1.14배를 적용한다', async () => {
-  const sources = [], urls = [];
+  const sources = [], urls = [], decoded = [];
   class AudioContext {
     createGain() { return { gain: {}, connect() {}, disconnect() {} }; }
-    async decodeAudioData() { return { duration: 10.06 }; }
+    async decodeAudioData(bytes) {
+      decoded.push([...new Uint8Array(bytes)]);
+      return { duration: 10.06 };
+    }
     createBufferSource() {
       const source = {
         playbackRate: {}, connect() {}, disconnect() {},
@@ -481,7 +484,7 @@ test('기본 테마송은 내장 MP3를 한 번 디코딩하고 루프 및 막�
     urls.push(url);
     return { ok: true, arrayBuffer: async () => new ArrayBuffer(8) };
   } });
-  core.BGM_TRACK_DATA_URI = 'data:audio/mpeg;base64,AA==';
+  core.BGM_TRACK_DATA_URI = 'data:audio/mpeg;base64,AP+A';
   core.BGM_TRACK_META = { loopEndSec: 10, encoderDelaySamples: 1105, sampleRate: 44100 };
   const { audio, storage } = core;
   assert.equal(storage.init().settings.bgmMode, 'song');
@@ -492,7 +495,8 @@ test('기본 테마송은 내장 MP3를 한 번 디코딩하고 루프 및 막�
   assert.equal(sources.length, 0);
   audio.startBgm();
   await settle();
-  assert.deepEqual(urls, [core.BGM_TRACK_DATA_URI]);
+  assert.deepEqual(urls, []);
+  assert.deepEqual(decoded, [[0, 255, 128]]);
   const [source] = sources;
   assert.equal(source.loop, true);
   assert.equal(source.offset, 1105 / 44100);
@@ -581,4 +585,197 @@ test('다시보기는 0.5배속 중간 위치를 보간하고 다음 틱의 골�
   assert.equal(middle.motionMs, 127.5);
   assert.equal(tape.sample(200).caption, '골인!');
   assert.equal(tape.sample(100).snapshot.leader.progress, .9);
+});
+
+test('이전 음원 설정을 한 번만 이전하고 명단과 이후의 음소거 선택을 보존한다', () => {
+  let saved = JSON.stringify({
+    settings: {bgmMode: 'synth', bgmOn: false, theme: 'snow', ttsOn: false},
+    groups: teams, presets: [{id: 'a', name: '우리 반', groups: teams}],
+    history: [{order: teams}]
+  });
+  let writes = 0;
+  const localStorage = {
+    getItem() { return saved; },
+    setItem(key, data) { assert.equal(key, 'animal-race-pro.v1'); writes++; saved = data; }
+  };
+  const {storage} = boot({localStorage});
+  const first = storage.init();
+  assert.equal(first.settings.bgmMode, 'song');
+  assert.equal(first.settings.bgmOn, true);
+  assert.equal(first.settings.theme, 'snow');
+  assert.equal(first.settings.ttsOn, false);
+  assert.deepEqual(plain(first.groups), teams);
+  assert.equal(first.presets[0].name, '우리 반');
+  assert.equal(first.history.length, 1);
+  assert.equal(JSON.parse(saved).bgmMigrated, 'v2');
+  assert.equal(writes, 1);
+  storage.saveSettings({bgmOn:false, bgmMode:'synth'});
+  const next = boot({localStorage}).storage.init();
+  assert.equal(next.settings.bgmMode, 'synth');
+  assert.equal(next.settings.bgmOn, false);
+  assert.equal(writes, 2);
+});
+
+function phoneAudioRig() {
+  const sources = [], players = [], decoded = [], alarms = new Map();
+  const audioSession = {type:'ambient'};
+  let context, spoken;
+  class AudioContext {
+    constructor() {
+      context = this;
+      this.state = 'suspended';
+      this.sampleRate = 48000;
+      this.resumes = 0;
+    }
+    resume() {
+      this.resumes++;
+      if (!this.blocked) this.state = 'running';
+      return Promise.resolve();
+    }
+    createBuffer(channels, length, rate) { return {channels, length, rate}; }
+    createGain() { return {gain:{}, connect() {}, disconnect() {}}; }
+    createBufferSource() {
+      const source = {playbackRate:{}, connect(out) { this.out = out; }, disconnect() {},
+        start() { this.started = true; }, stop() { this.stopped = true; }};
+      sources.push(source);
+      return source;
+    }
+    decodeAudioData(bytes, success) {
+      decoded.push([...new Uint8Array(bytes)]);
+      queueMicrotask(() => success({duration:31}));
+    }
+  }
+  class Audio {
+    constructor(src) { this.src = src; this.attempts = []; players.push(this); }
+    play() { this.attempts.push(this.muted); this.paused = false; return Promise.resolve(); }
+    pause() { this.paused = true; }
+  }
+  const core = boot({webkitAudioContext: AudioContext, Audio, navigator:{audioSession},
+    SpeechSynthesisUtterance: class {},
+    speechSynthesis:{speak(line) { spoken = line; }},
+    setTimeout(fn) { alarms.set(fn, fn); return fn; },
+    clearTimeout(fn) { alarms.delete(fn); }});
+  core.BGM_TRACK_DATA_URI = 'data:audio/mpeg;base64,AQID';
+  return {audio:core.audio, audioSession, sources, players, decoded, alarms,
+    get ctx() { return context; }, get voice() { return spoken; }};
+}
+
+test('첫 탭에서 세션·무음 버퍼·구형 디코더·오디오 요소를 준비하고 출발 때 한 번 재생한다', async () => {
+  const phone = phoneAudioRig();
+  const {audio, audioSession, sources, players, decoded} = phone;
+  audio.unlock();
+  audio.primeBgm();
+  audio.unlock();
+  assert.equal(audioSession.type, 'playback');
+  assert.deepEqual(decoded, [[1,2,3]]);
+  assert.equal(sources.length, 2);
+  assert.equal(sources[0].buffer.length, 1);
+  assert.equal(sources[0].started, true);
+  assert.equal(sources[1].loop, true);
+  assert.equal(sources[1].out.gain.value, .0001);
+  assert.equal(players.length, 1);
+  assert.equal(players[0].playsInline, true);
+  assert.deepEqual(players[0].attempts, [true]);
+  await settle();
+  assert.equal(players[0].paused, true);
+  phone.ctx.state = 'interrupted';
+  phone.ctx.onstatechange();
+  assert.equal(phone.ctx.state, 'running');
+  audio.say('하나');
+  phone.ctx.state = 'suspended';
+  phone.voice.onend();
+  assert.equal(phone.ctx.state, 'running');
+  audioSession.type = 'ambient';
+  audio.startBgm();
+  await settle();
+  assert.equal(audioSession.type, 'playback');
+  assert.equal(sources[1].stopped, true);
+  assert.equal(sources.length, 3);
+  assert.equal(sources[2].buffer.duration, 31);
+  assert.equal(sources[2].loop, true);
+  assert.equal(players[0].paused, true);
+  audio.stopBgm();
+  assert.equal(sources[2].stopped, true);
+  audio.primeBgm();
+  audio.stopBgm();
+  assert.equal(sources.at(-1).stopped, true);
+  assert.equal(players.length, 1);
+  assert.equal(decoded.length, 1);
+});
+
+test('중단이 풀리지 않으면 예열한 요소로 전환하고 늦은 복구가 다음 경주에 끼어들지 않는다', async () => {
+  const phone = phoneAudioRig();
+  const {audio, players, sources, alarms} = phone;
+  audio.primeBgm();
+  await settle();
+  audio.startBgm();
+  await settle();
+  phone.ctx.blocked = true;
+  phone.ctx.state = 'interrupted';
+  phone.ctx.onstatechange();
+  const [recover] = alarms.keys();
+  assert.equal(alarms.size, 1);
+  recover();
+  assert.equal(sources.at(-1).stopped, true);
+  assert.equal(players.length, 1);
+  assert.deepEqual(players[0].attempts, [true, false]);
+  audio.setFinalLap(true);
+  assert.equal(players[0].playbackRate, 1.14);
+  audio.stopBgm();
+  assert.equal(players[0].paused, true);
+  audio.startBgm();
+  await settle();
+  const late = [...alarms.keys()].at(-1);
+  audio.stopBgm();
+  late();
+  assert.equal(players[0].attempts.length, 2);
+});
+
+test('세션 쓰기 불가·웹 오디오 미지원 시에도 같은 요소를 재사용하고 재생 거절 후 탭에서 복구한다', async () => {
+  const players = [];
+  class Audio {
+    constructor() { players.push(this); this.calls = 0; }
+    play() {
+      this.calls++;
+      if (this.calls === 2) return Promise.reject({name:'NotAllowedError'});
+      this.paused = false;
+      return Promise.resolve();
+    }
+    pause() { this.paused = true; }
+  }
+  const {audio} = boot({Audio, navigator:{audioSession:{set type(value) { throw new Error(value); }}}});
+  audio.primeBgm();
+  await settle();
+  assert.equal(players[0].paused, true);
+  audio.startBgm();
+  await settle();
+  audio.unlock();
+  await settle();
+  assert.equal(players[0].paused, false);
+  assert.equal(players[0].muted, false);
+  assert.equal(players[0].calls, 3);
+  assert.equal(players.length, 1);
+  audio.stopBgm();
+  assert.equal(players[0].paused, true);
+});
+
+test('늦게 완료한 무음 예열은 이미 재생 중인 대체 음원을 멈추지 않는다', async () => {
+  let complete, player;
+  class Audio {
+    constructor() { player = this; }
+    play() {
+      this.paused = false;
+      if (this.muted) return new Promise(resolve => { complete = resolve; });
+    }
+    pause() { this.paused = true; }
+  }
+  const {audio} = boot({Audio});
+  audio.primeBgm();
+  audio.startBgm();
+  complete();
+  await settle();
+  assert.equal(player.paused, false);
+  assert.equal(player.muted, false);
+  audio.stopBgm();
+  assert.equal(player.paused, true);
 });

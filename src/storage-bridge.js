@@ -2,6 +2,7 @@
   'use strict';
   const core = root.AnimalRaceCore ||= {};
   const KEY = 'animal-race-pro.v1';
+  const BGM_VERSION = 'v2';
   const defaults = {
     theme: 'meadow', durationMode: 'normal', eventRate: 'normal',
     bgmMode: 'song', bgmOn: true, sfxOn: true, ttsOn: true
@@ -54,13 +55,18 @@
       localError = !(error instanceof SyntaxError);
     }
     const groups = groupsOf(saved?.groups);
+    const settings = settingsOf(saved?.settings);
+    const migrate = saved && typeof saved === 'object' && !saved.bgmMigrated;
+    // 이전에 저장된 음원 선택만 한 번 교체하고, 이후 사용자가 고른 음원과 음소거는 보존한다.
+    if (migrate) Object.assign(settings, { bgmMode: 'song', bgmOn: true });
     state = {
       groups: groups.length >= 2 ? groups : groupsOf(['1모둠', '2모둠', '3모둠', '4모둠', '5모둠']),
-      settings: settingsOf(saved?.settings),
+      settings, bgmMigrated: saved?.bgmMigrated || BGM_VERSION,
       presets: presetsOf(saved?.presets),
       history: Array.isArray(saved?.history)
         ? saved.history.filter(h => Array.isArray(h?.order) && h.order.every(r => r?.name)).slice(0, 30) : []
     };
+    if (migrate) persist();
     return saved && typeof saved === 'object' ? 'local' : 'default';
   }
 
