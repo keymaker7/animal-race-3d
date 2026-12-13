@@ -1,0 +1,84 @@
+<!doctype html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#72cfff">
+  <title>동물 달리기 3D · 우리 반 발표 순서</title>
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 80 80'%3E%3Ctext y='65' font-size='68'%3E🐾%3C/text%3E%3C/svg%3E">
+  <link rel="stylesheet" href="src/styles.css">
+</head>
+<body data-phase="lobby">
+  <div id="stage3d" aria-label="3D 동물 경기장. 드래그로 회전하고 휠 또는 두 손가락으로 확대해 보세요."></div>
+  <div id="vignette"></div>
+  <header>
+    <h1><svg viewBox="0 0 74 60" aria-hidden="true"><path d="M4 20h30M1 31h28M10 42h15" stroke="white" stroke-width="6" stroke-linecap="round"/><g fill="#ff7435" stroke="white" stroke-width="3"><path d="M30 35Q43 13 56 33Q75 53 56 54Q46 50 35 54Q15 55 30 35Z"/><ellipse cx="24" cy="23" rx="7" ry="10"/><ellipse cx="38" cy="13" rx="7" ry="10"/><ellipse cx="54" cy="14" rx="7" ry="10"/><ellipse cx="66" cy="26" rx="6" ry="9"/></g></svg><span>동물 달리기</span><em>3D</em></h1>
+    <nav aria-label="경주 도구">
+      <div class="tools glass">
+        <button id="music" data-icon="music" aria-label="배경음" title="배경음"></button>
+        <button id="sound" data-icon="volume" aria-label="효과음" title="효과음"></button>
+        <button id="voice" data-icon="mic" aria-label="음성 중계" title="음성 중계"></button>
+        <button id="audioOptions" data-icon="down" aria-label="배경음 종류" title="배경음 종류"></button>
+      </div>
+      <button id="historyBtn" class="glass" data-icon="history" aria-label="경주 기록장"><span>기록장</span></button>
+      <button id="full" class="glass" data-icon="expand" aria-label="전체화면" title="전체화면 (F)"></button>
+    </nav>
+  </header>
+
+  <main>
+    <section id="setup" class="panel glass" data-view="lobby" aria-label="경주 준비">
+      <div class="row title"><h2 data-icon="users">참가 모둠 <small id="count"></small></h2>
+        <button id="presetBtn" class="light" data-icon="folder">학급 저장함</button></div>
+      <div id="counts" class="segments" aria-label="모둠 수 빠른 설정"></div>
+      <div id="rows" aria-label="참가 모둠 명단"></div>
+      <div class="edit row"><button id="add" data-icon="plus">모둠 추가</button><button id="bulkBtn" data-icon="paste">명단 붙여넣기</button></div>
+      <div class="mix row"><button id="random" data-icon="dice">동물 랜덤</button><button id="shuffle" data-icon="shuffle">레인 섞기</button></div>
+      <button id="start" class="primary" data-icon="play">경주 시작</button>
+    </section>
+    <section id="settings" class="glass" aria-label="경주 설정">
+      <button id="theme" aria-label="경기장 테마"><i></i><span>경기장<strong></strong></span><b data-icon="down"></b></button>
+      <button id="duration" aria-label="경주 시간"><i data-icon="clock"></i><span>경주 시간<strong></strong></span><b data-icon="down"></b></button>
+      <button id="rate" aria-label="돌발 이벤트 빈도"><i data-icon="bolt"></i><span>돌발 이벤트<strong></strong></span><b data-icon="down"></b></button>
+    </section>
+    <aside id="orbit"><button id="recenter" data-icon="orbit" title="카메라 원위치">드래그로 회전</button></aside>
+    <section id="broadcast" hidden>
+      <aside class="board glass">
+        <div class="row"><h2><i></i>실시간 순위</h2><button id="abort" data-icon="home" aria-label="경주 중단 후 처음으로"></button></div>
+        <div id="ranking"></div>
+      </aside>
+      <div id="ticker"><b>LIVE</b><span id="line" role="status"></span></div>
+      <div id="progress"><div></div></div>
+      <div id="cameras" class="glass" aria-label="카메라 선택"></div>
+      <button id="cheer" class="primary" data-icon="megaphone">응원 <span id="cheers">0</span><kbd>Space</kbd></button>
+      <div id="countdown" aria-live="assertive"></div>
+      <div id="photo" hidden>포토 피니시</div>
+    </section>
+
+    <section id="result" class="panel glass" data-view="podium" hidden>
+      <div class="row title"><h2 data-icon="trophy">발표 순서</h2><button id="copy" class="light" data-icon="copy">결과 복사</button></div>
+      <div id="finishList"></div>
+      <div id="presenter">
+        <h3 data-icon="mic">발표 진행 도우미</h3>
+        <div class="row"><strong id="speaker"></strong><output id="clock">02:00</output></div>
+        <div class="segments" id="times"><button>1분</button><button>2분</button><button>3분</button><button>+30초</button></div>
+        <div class="row"><button id="toggleTimer" class="blue">시작</button><button id="resetTimer" data-icon="reset" aria-label="타이머 초기화"></button><button id="done" data-icon="check">발표 완료</button></div>
+      </div>
+      <label class="exclude"><input type="checkbox" id="exclude"> 1등도 재경주에서 제외</label>
+      <button class="primary" id="again" data-icon="play"></button>
+      <button id="home" data-icon="home">처음으로</button>
+    </section>
+  </main>
+  <dialog id="modal" aria-labelledby="modalTitle">
+    <div class="row title"><h2 id="modalTitle"></h2><button id="close" data-icon="x" aria-label="창 닫기"></button></div>
+    <div id="content"></div>
+  </dialog>
+  <div id="toast" role="status" hidden></div>
+  <script src="src/vendor/three.min.js"></script>
+  <script src="src/storage-bridge.js"></script>
+  <script src="src/race-engine.js"></script>
+  <script src="src/audio-engine.js"></script>
+  <script src="src/classroom-director.js"></script>
+  <script src="src/scene-3d.js"></script>
+  <script src="src/ui-app.js"></script>
+</body>
+</html>

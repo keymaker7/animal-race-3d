@@ -1,0 +1,20 @@
+# 의존성 및 로컬 캐시
+node_modules/
+.gstack/
+.DS_Store
+*.local
+*.log
+
+# 환경변수 및 인증키 파일 (절대 커밋 금지)
+.env
+.env.*
+*.pem
+*.key
+*.p12
+credentials*.json
+.clasp.json
+
+# 내부 역분석/협업 임시 문서
+scraped/
+TEAM_SPEC.md
+REVIEW_BY_CLAUDE.md

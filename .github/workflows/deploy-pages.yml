@@ -1,0 +1,57 @@
+name: Deploy to GitHub Pages
+
+on:
+  push:
+    branches: ['main']
+  workflow_dispatch:
+
+# GITHUB_TOKEN 최소 권한 설정 (GitHub Pages 무료 정적 배포용)
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: 'pages'
+  cancel-in-progress: true
+
+jobs:
+  build-and-deploy:
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Run unit tests (44 tests)
+        run: node --test tests/*.test.mjs
+
+      - name: Build single-file & GAS bundles
+        run: node scripts/build-gas.mjs
+
+      - name: Prepare static site directory
+        run: |
+          mkdir -p _site/dist
+          cp index.html _site/
+          cp -R src _site/src
+          cp dist/animal-race-3d-single.html _site/dist/animal-race-3d-single.html
+          touch _site/.nojekyll
+
+      - name: Setup Pages
+        uses: actions/configure-pages@v5
+
+      - name: Upload Pages artifact
+        uses: actions/upload-pages-artifact@v3
+        with:
+          path: './_site'
+
+      - name: Deploy to GitHub Pages
+        id: deployment
+        uses: actions/deploy-pages@v4
