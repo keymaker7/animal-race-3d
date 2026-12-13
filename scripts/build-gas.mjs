@@ -2,7 +2,7 @@
 /**
  * 동물 달리기 3D PRO — 단일 파일 번들러
  *
- * index.html 이 불러오는 CSS 1개와 JS 7개를 한 HTML 안에 그대로 넣어
+ * index.html 이 불러오는 CSS 1개와 JS 8개를 한 HTML 안에 그대로 넣어
  *   1) gas/Index.html + gas/Code.gs          (Google Apps Script 배포용)
  *   2) dist/animal-race-3d-single.html        (오프라인·USB 단일 파일 배포용)
  * 을 만든다. 외부 네트워크가 막힌 교실에서도 파일 하나로 열리게 하는 것이 목적이다.
@@ -27,6 +27,7 @@ export const SCRIPT_FILES = [
   'src/vendor/three.min.js',
   'src/storage-bridge.js',
   'src/race-engine.js',
+  'src/bgm-track.js',        // 내장 배경음악(base64). audio-engine 이 읽으므로 반드시 그 앞에 둔다
   'src/audio-engine.js',
   'src/classroom-director.js',
   'src/scene-3d.js',

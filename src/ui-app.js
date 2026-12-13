@@ -156,7 +156,7 @@
     theme:core.THEMES.map(t=>[t.id,t.name,t.emoji]),
     durationMode:[['fast','5초','⚡ 스피드'],['normal','8초','🏇 표준'],['drama','13초','🎬 드라마틱']],
     eventRate:[['low','적게'],['normal','보통'],['high','많이']],
-    bgmMode:[['synth','내장 신스 음악'],['youtube','유튜브 음악'],['off','배경음 끄기']]
+    bgmMode:[['song','🎺 신나는 운동회 테마송'],['synth','🕹️ 레트로 아케이드 신스'],['youtube','▶️ 유튜브 배경음']]
   };
   const controls={music:'bgmOn',sound:'sfxOn',voice:'ttsOn'};
   function configure(patch){
@@ -173,7 +173,7 @@
   }
   for(const [id,key] of Object.entries(controls))$(id).onclick=()=>{
     const modeOff=id==='music'&&settings.bgmMode==='off';
-    configure(modeOff?{bgmMode:'synth',bgmOn:true}:{[key]:!settings[key]});
+    configure(modeOff?{bgmMode:'song',bgmOn:true}:{[key]:!settings[key]});
     if(id==='voice'&&settings.ttsOn)audio.say('음성 중계를 켰어요.');
     if(id==='sound')audio.playSfx('click');
   };
@@ -186,7 +186,7 @@
         },'item');
         press(btn,settings[key]===val);content.append(btn);
       }
-      if(key==='bgmMode')content.append(node('p','내장 음악은 오프라인에서도 재생돼요. 유튜브 연결이 차단되면 내장 음악으로 전환해요.'));
+      if(key==='bgmMode')content.append(node('p','테마송과 신스는 오프라인에서도 재생돼요. 유튜브 연결이 차단되면 신스로 전환해요.'));
     };
   }
   $('recenter').onclick=scene.resetCamera;
@@ -197,11 +197,34 @@
     } catch {toast('이 브라우저에서는 전체화면을 지원하지 않아요.');}
   };
   document.addEventListener('pointerdown',()=>audio.unlock(),{once:true});
+  function podiumView(closeUp) {
+    press($('showAll'),!closeUp);
+    press($('showTop'),closeUp);
+    scene.setPodiumView(closeUp?'top':'all');
+  }
+  function panel(open) {
+    $('result').hidden=!open;
+    $('toggleResult').setAttribute('aria-expanded',String(open));
+    $('toggleResult').textContent=open?'패널 접기':'패널 펼치기';
+    document.body.classList.toggle('panel-closed',!open);
+  }
+  $('showAll').onclick=()=>podiumView(false);
+  $('showTop').onclick=()=>podiumView(true);
+  $('toggleResult').onclick=()=>{
+    panel($('result').hidden);
+    podiumView($('showTop').getAttribute('aria-pressed')==='true');
+  };
   function view(next){
     phase=next;document.body.dataset.phase=next;
     $('setup').hidden=$('settings').hidden=$('orbit').hidden=next!=='lobby';
     $('broadcast').hidden=!['race','countdown'].includes(next);
+    $('podiumTools').hidden=next!=='podium';
     $('result').hidden=next!=='podium';
+    if(next==='podium'){
+      // 세로형 작은 화면은 무대를 먼저 보여 주고 발표 패널을 필요할 때 연다.
+      panel(!matchMedia('(max-width:760px) and (orientation:portrait), (max-height:490px)').matches);
+      podiumView(false);
+    } else document.body.classList.remove('panel-closed');
     if(next==='lobby')$('setup').scrollTop=0;
     $('photo').hidden=true;document.body.classList.remove('slow');
     scene.setPhase(next,order);
@@ -345,10 +368,13 @@
   }
   function drawOrder(){
     $('finishList').replaceChildren();
+    $('finishList').classList.toggle('compact',order.length>5);
+    $('finishList').style.setProperty('--rows',Math.ceil(order.length/2));
     order.forEach((r,i)=>{
       const row=node('div','','finish'+(i===speaker?' selected':''));
       const select=button('',()=>{speaker=i;finished.delete(i);timer.reset();drawOrder();});
       select.append(node('b',r.rank+'위'),node('span',r.emoji),node('span',r.name,'rank-name'));
+      select.title=r.rank+'위 '+r.name;
       const box=node('input');box.type='checkbox';box.checked=finished.has(i);
       box.setAttribute('aria-label',r.name+' 발표 완료');box.onchange=()=>complete(i,box.checked);
       row.append(select,box);$('finishList').append(row);

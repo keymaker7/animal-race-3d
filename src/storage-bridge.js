@@ -4,13 +4,13 @@
   const KEY = 'animal-race-pro.v1';
   const defaults = {
     theme: 'meadow', durationMode: 'normal', eventRate: 'normal',
-    bgmMode: 'synth', bgmOn: true, sfxOn: true, ttsOn: true
+    bgmMode: 'song', bgmOn: true, sfxOn: true, ttsOn: true
   };
   const choices = {
     theme: ['meadow', 'beach', 'space', 'snow'],
     durationMode: ['fast', 'normal', 'drama'],
     eventRate: ['low', 'normal', 'high'],
-    bgmMode: ['synth', 'youtube', 'off']
+    bgmMode: ['song', 'synth', 'youtube', 'off']
   };
   const copy = data => JSON.parse(JSON.stringify(data));
   const server = () => root.google?.script?.run;

@@ -1,7 +1,7 @@
 (function (root) {
   'use strict';
   const core = root.AnimalRaceCore ||= {};
-  const config = { bgmOn: true, sfxOn: true, ttsOn: true, bgmMode: 'synth' };
+  const config = { bgmOn: true, sfxOn: true, ttsOn: true, bgmMode: 'song' };
   let context, noise, effectsBus, musicBus, timer = null;
   let playing = false, finalLap = false, nextTime = 0, step = 0;
   const midi = note => 440 * 2 ** ((note - 69) / 12);
@@ -109,6 +109,72 @@
     timer = root.setInterval(schedule, 25);
   }
 
+  let songSource=null, songPlayer=null, decodedSong=null;
+  const songRate=()=>finalLap?1.14:1;
+  function stopSong() {
+    if(songSource){
+      songSource.stop();
+      songSource.disconnect();
+      songSource=null;
+    }
+    if(songPlayer){
+      songPlayer.onerror=null;
+      songPlayer.pause();
+      songPlayer=null;
+    }
+  }
+
+  // 로딩 중에 경주가 중단되거나 음악이 바뀌면 이전 요청은 재생하지 않는다.
+  async function song() {
+    const token=session;
+    const uri=core.BGM_TRACK_DATA_URI || 'src/assets/animal-race-theme.mp3';
+    if(unlock() && context.decodeAudioData && root.fetch){
+      try {
+        decodedSong ||= root.fetch(uri).then(response=>{
+          if(!response.ok)throw new Error('테마송을 읽을 수 없습니다.');
+          return response.arrayBuffer();
+        }).then(bytes=>context.decodeAudioData(bytes));
+        const buffer=await decodedSong;
+        if(token!==session)return;
+        const source=context.createBufferSource();
+        source.buffer=buffer;
+        source.loop=true;
+        const meta=core.BGM_TRACK_META;
+        if(meta?.loopEndSec){
+          // 브라우저가 인코더의 앞쪽 무음을 이미 제거한 경우에는 다시 자르지 않는다.
+          const delay=meta.encoderDelaySamples/meta.sampleRate;
+          source.loopStart=buffer.duration-meta.loopEndSec>=delay-.0001 ? delay : 0;
+          source.loopEnd=Math.min(buffer.duration,source.loopStart+meta.loopEndSec);
+        }
+        source.playbackRate.value=songRate();
+        musicBus=bus(.52);
+        source.connect(musicBus);
+        source.start(0,source.loopStart);
+        songSource=source;
+        return;
+      } catch {
+        decodedSong=null;
+        if(token!==session)return;
+        musicBus?.disconnect();
+        musicBus=null;
+      }
+    }
+    function fallback(){
+      if(token!==session)return;
+      halt();
+      synth();
+    }
+    if(!root.Audio)return fallback();
+    try {
+      const player=songPlayer=new root.Audio(uri);
+      player.loop=true;
+      player.volume=.52;
+      player.playbackRate=songRate();
+      player.onerror=fallback;
+      await player.play();
+    } catch { fallback(); }
+  }
+
   // 유튜브를 직접 선택한 경우에만 외부 플레이어를 불러온다.
   const videoId = 'T8YAqSdV4II';
   let api, player, holder, timeout, session = 0;
@@ -130,6 +196,7 @@
   }
   function halt() {
     session++;
+    stopSong();
     if (timer !== null) root.clearInterval(timer);
     timer = null;
     musicBus?.disconnect();
@@ -181,7 +248,8 @@
   function playMode() {
     halt();
     if (!playing || !config.bgmOn || config.bgmMode === 'off') return;
-    if (config.bgmMode === 'youtube') youtube();
+    if (config.bgmMode === 'song') song();
+    else if (config.bgmMode === 'youtube') youtube();
     else synth();
   }
   function startBgm() {
@@ -193,7 +261,12 @@
     finalLap = false;
     halt();
   }
-  function setFinalLap(value) { finalLap = Boolean(value); }
+  function setFinalLap(value) {
+    if(finalLap===Boolean(value))return;
+    finalLap=Boolean(value);
+    if(songSource)songSource.playbackRate.value=songRate();
+    if(songPlayer)songPlayer.playbackRate=songRate();
+  }
 
   // 파형, 음높이, 음 간격, 지속 시간, 마지막 주파수 비율을 지정한다.
   const effects = {
@@ -265,7 +338,7 @@
     for (const key of ['sfxOn', 'bgmOn', 'ttsOn']) {
       if (typeof input[key] === 'boolean') config[key] = input[key];
     }
-    if (['synth', 'youtube', 'off'].includes(input.bgmMode)) config.bgmMode = input.bgmMode;
+    if (['song', 'synth', 'youtube', 'off'].includes(input.bgmMode)) config.bgmMode = input.bgmMode;
     if (!config.ttsOn) stopSpeech();
     if (effectsBus) effectsBus.gain.value = config.sfxOn ? .7 : 0;
     if (playing && (bgmOn !== config.bgmOn || bgmMode !== config.bgmMode)) playMode();

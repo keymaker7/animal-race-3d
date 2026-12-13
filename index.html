@@ -54,6 +54,13 @@
       <div id="photo" hidden>포토 피니시</div>
     </section>
 
+    <div id="podiumTools" class="glass" hidden>
+      <div class="segments" role="group" aria-label="시상대 보기">
+        <button id="showAll" aria-pressed="true">🐾 전체 순위 도열</button>
+        <button id="showTop" aria-pressed="false">🥇 1~3위 클로즈업</button>
+      </div>
+      <button id="toggleResult" aria-controls="result" aria-expanded="true">패널 접기</button>
+    </div>
     <section id="result" class="panel glass" data-view="podium" hidden>
       <div class="row title"><h2 data-icon="trophy">발표 순서</h2><button id="copy" class="light" data-icon="copy">결과 복사</button></div>
       <div id="finishList"></div>
@@ -76,6 +83,7 @@
   <script src="src/vendor/three.min.js"></script>
   <script src="src/storage-bridge.js"></script>
   <script src="src/race-engine.js"></script>
+  <script src="src/bgm-track.js"></script>
   <script src="src/audio-engine.js"></script>
   <script src="src/classroom-director.js"></script>
   <script src="src/scene-3d.js"></script>

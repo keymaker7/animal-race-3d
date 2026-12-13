@@ -261,3 +261,53 @@ kbd{font-family:inherit;font-size:.67em;border:1px solid #fff9;background:#c4441
 
 .runner-tag.beside:after{top:calc(50% - 5px);left:100%;border:5px solid transparent;border-left:6px solid white}
 
+
+/* 전원 도열 화면은 조작 막대와 발표 패널을 제외한 공간을 무대로 쓴다. */
+#podiumTools{position:absolute;display:flex;align-items:center;justify-content:center;gap:.4rem;padding:.38rem;bottom:var(--gap);left:calc((100% + var(--panel) + var(--gap))/2);transform:translateX(-50%);border-radius:1.12rem}
+#podiumTools .segments{background:transparent;padding:0;gap:.21rem}
+#podiumTools button{padding:.68em .9em;font-size:.95rem}
+#toggleResult{background:#dfebfa;color:#24467a}
+.panel-closed #podiumTools{left:50%}
+#finishList.compact{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));grid-template-rows:repeat(var(--rows),minmax(2.2rem,auto));grid-auto-flow:column;gap:.3rem;flex:0 1 auto}
+#finishList.compact .finish{padding:.24rem .37rem;gap:.14rem;min-width:0;font-size:.91rem}
+.compact .finish button{padding:.36em .1em;gap:.35em}
+.compact .finish input{margin:0;flex:none}
+.compact .finish b{font-size:.92em;color:#315fac}
+#result:has(.compact){padding:1.05rem;gap:.68rem}
+#result:has(.compact) #presenter{gap:.4rem;padding:.7rem}
+body[data-phase="podium"] .runner-tag{max-width:var(--tag-max);padding:.32em .65em;font-size:var(--tag-font);justify-content:center;letter-spacing:-.025em;border-width:1px;box-shadow:0 3px 0 #091c5640,0 4px 16px #06184424;white-space:nowrap}
+body[data-phase="podium"] .runner-tag span{max-width:none;min-width:0}
+body[data-phase="podium"] .runner-tag b{flex:none}
+body[data-phase="podium"] .runner-tag[data-rank="2"]{background:#e5efff}
+body[data-phase="podium"] .runner-tag[data-rank="2"] b{background:#637998}
+body[data-phase="podium"] .runner-tag[data-rank="3"]{background:#ffdfc8}
+body[data-phase="podium"] .runner-tag[data-rank="3"] b{background:#ae572e}
+@media(max-height:780px),(max-width:1080px){
+ #result:has(.compact){gap:.44rem;padding:.8rem}
+ #result:has(.compact) #presenter{padding:.5rem;gap:.31rem}
+ #finishList.compact .finish{padding:.12rem .3rem}
+ .compact .finish button{padding:.23rem .04rem;gap:.18em}
+ #finishList.compact{gap:.2rem}
+}
+@media(max-width:1024px){
+ #podiumTools button{font-size:.88rem;padding:.6em .58em}
+}
+@media(max-width:760px) and (orientation:portrait){
+ #podiumTools{left:50%;bottom:calc(54dvh + 5px);max-width:99vw;gap:.14rem;padding:.29rem}
+ #podiumTools button{font-size:clamp(10px,3.18vw,14px);padding:.71em .53em}
+ .panel-closed #podiumTools{bottom:calc(10px + env(safe-area-inset-bottom))}
+ #result{height:54dvh;gap:.43rem;overscroll-behavior:contain}
+ #result:has(.compact){gap:.4rem;padding:.66rem}
+ #finishList.compact{grid-template-rows:repeat(var(--rows),minmax(1.92rem,auto));flex-shrink:0}
+ #result:has(.compact) #presenter{gap:.24rem;padding:.4rem}
+ #result:has(.compact) #presenter h3{display:none}
+ #result:has(.compact) #presenter .row button{padding:.35rem}
+}
+@media(max-width:720px) and (orientation:landscape){
+ #podiumTools button{font-size:10px;padding:.6em .3em}
+}
+
+body[data-phase="podium"] #stage3d canvas{cursor:default}
+body[data-phase="podium"] .tiny-tags .runner-tag{padding:.18em .25em;gap:.1em;font-size:9px;line-height:1.1}
+body[data-phase="podium"] .tiny-tags .runner-tag b{padding:.11em .25em;margin:0}
+body[data-phase="podium"] .tiny-tags .runner-tag:after{bottom:-5px;border-top-width:5px}

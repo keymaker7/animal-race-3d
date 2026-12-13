@@ -351,6 +351,7 @@ function audioRig(extra = {}) {
 test('신스 리듬과 베이스, 마지막 구간 1.22배 가속, 정지와 13종 효과음', () => {
   const { audio, notes, drums, advance } = audioRig();
   assert.ok(audio.unlock());
+  audio.setConfig({ bgmMode: 'synth' });
   audio.startBgm();
   advance(2);
   const kicks = () => notes.filter(n => n.type === 'sine').map(n => n.time);
@@ -459,4 +460,71 @@ test('로컬 저장소가 차단되어도 현재 탭에서 편집하고 경주�
   assert.equal(s.getSyncStatus(), 'error');
   assert.equal(s.getSettings().theme, 'beach');
   assert.deepEqual(plain(s.getGroups()), teams);
+});
+
+test('기본 테마송은 내장 MP3를 한 번 디코딩하고 루프 및 막판 1.14배를 적용한다', async () => {
+  const sources = [], urls = [];
+  class AudioContext {
+    createGain() { return { gain: {}, connect() {}, disconnect() {} }; }
+    async decodeAudioData() { return { duration: 10.06 }; }
+    createBufferSource() {
+      const source = {
+        playbackRate: {}, connect() {}, disconnect() {},
+        start(_, offset) { this.offset = offset; },
+        stop() { this.stopped = true; }
+      };
+      sources.push(source);
+      return source;
+    }
+  }
+  const core = boot({ AudioContext, fetch: async url => {
+    urls.push(url);
+    return { ok: true, arrayBuffer: async () => new ArrayBuffer(8) };
+  } });
+  core.BGM_TRACK_DATA_URI = 'data:audio/mpeg;base64,AA==';
+  core.BGM_TRACK_META = { loopEndSec: 10, encoderDelaySamples: 1105, sampleRate: 44100 };
+  const { audio, storage } = core;
+  assert.equal(storage.init().settings.bgmMode, 'song');
+  assert.equal(audio.getConfig().bgmMode, 'song');
+  audio.startBgm();
+  audio.stopBgm();
+  await settle();
+  assert.equal(sources.length, 0);
+  audio.startBgm();
+  await settle();
+  assert.deepEqual(urls, [core.BGM_TRACK_DATA_URI]);
+  const [source] = sources;
+  assert.equal(source.loop, true);
+  assert.equal(source.offset, 1105 / 44100);
+  assert.equal(source.loopEnd, source.offset + 10);
+  assert.equal(source.playbackRate.value, 1);
+  audio.setFinalLap(true);
+  assert.equal(source.playbackRate.value, 1.14);
+  audio.setFinalLap(false);
+  assert.equal(source.playbackRate.value, 1);
+  audio.setConfig({ bgmOn: false });
+  assert.equal(source.stopped, true);
+});
+
+test('테마송 디코딩 실패 시 로컬 MP3를 오디오 요소로 반복 재생하고 중지한다', async () => {
+  let player;
+  class AudioContext {
+    createGain() { return { gain: {}, connect() {} }; }
+    async decodeAudioData() { throw new Error('디코딩 실패'); }
+  }
+  class Audio {
+    constructor(url) { player = this; this.src = url; }
+    play() { this.playing = true; }
+    pause() { this.playing = false; }
+  }
+  const { audio } = boot({ Audio, AudioContext,
+    fetch: async () => ({ ok: true, arrayBuffer: async () => new ArrayBuffer(8) }) });
+  audio.startBgm();
+  audio.setFinalLap(true);
+  await settle();
+  assert.equal(player.src, 'src/assets/animal-race-theme.mp3');
+  assert.ok(player.playing && player.loop);
+  assert.equal(player.playbackRate, 1.14);
+  audio.stopBgm();
+  assert.equal(player.playing, false);
 });

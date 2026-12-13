@@ -36,7 +36,7 @@
     container.addEventListener('lostpointercapture', e => touches.delete(e.pointerId));
     container.addEventListener('pointermove', e => {
       const old = touches.get(e.pointerId);
-      if (!old) return;
+      if (!old || phase==='podium') return;
       const prev = distance();
       touches.set(e.pointerId, {x:e.clientX,y:e.clientY});
       if (prev) zoom = clamp(zoom * prev / Math.max(1,distance()), .55, 2);
@@ -46,11 +46,87 @@
       }
     });
     container.addEventListener('wheel', e => {
+      if(phase==='podium')return;
       e.preventDefault();
       zoom = clamp(zoom * Math.exp(e.deltaY*.001), .55, 2);
     }, {passive:false});
     function reset() { yaw = pitch = 0; zoom = 1; }
     container.addEventListener('dblclick', reset);
+
+    let closeUp=false, layout;
+    const podiumColor=i=>['#ffaf13','#8faacd','#d8753a'][i]||'#286ad5';
+    const stepHeight=i=>[1.46,1.22,1.08][i]||.98;
+    const headHeight=id=>id===0?3.19:[21,8,9,14].includes(id)?2.81:2.49;
+
+    // 화면에서 패널, 헤더, 보기 전환 막대를 빼고 남은 영역을 두 렌더러가 공유한다.
+    function arrange(){
+      const tools=document.getElementById('podiumTools')?.getBoundingClientRect();
+      const header=document.querySelector('header')?.getBoundingClientRect();
+      const visibleRect={
+        left:side+8, right:width-8, top:(header?.bottom||top)+5,
+        bottom:Math.min(height-bottom,tools?.height?tools.top-6:height)
+      };
+      const w=Math.max(1,visibleRect.right-visibleRect.left);
+      const h=Math.max(1,visibleRect.bottom-visibleRect.top);
+      const count=closeUp?Math.min(order.length,3):order.length;
+      const rows=count>6?2:1,cols=Math.ceil(count/rows);
+      const font=clamp(Math.min(w/cols/7.2,h/rows/12,width/78),10,28);
+      const labelH=font*2+10;
+      const unit=Math.max(1,Math.min(w/(cols*3.25),(h/rows-labelH)/5.2));
+      const cell=Math.min(w/cols,unit*4.25);
+      const rowH=unit*5.2+labelH;
+      const cx=visibleRect.left+w/2,cy=visibleRect.top+(h+rows*rowH)/2-unit*.25;
+      const slots=order.slice(0,count).map((r,i)=>{
+        const row=Math.floor(i/cols),columns=Math.min(cols,count-row*cols);
+        const x=cx+(i%cols-(columns-1)/2)*cell;
+        const base=cy-row*rowH, foot=base-stepHeight(i)*unit;
+        return {row,x,base,foot,racer:r,tag:foot-(headHeight(r.ani)+.22)*unit-7};
+      });
+      layout={slots,unit,cx,cy,cell,rows,rowH,visibleRect};
+      container.style.setProperty('--tag-max',Math.max(1,cell-4)+'px');
+      container.style.setProperty('--tag-font',font+'px');
+      container.classList.toggle('tiny-tags',cell<77);
+      labels.forEach(el=>{el.hidden=true;});
+      slots.forEach(({x,tag,racer},i)=>{
+        const el=labels[racer.idx];
+        el.hidden=false;el.className='runner-tag'+(i===0?' first':'');
+        el.firstChild.textContent=(i+1)+'위';
+        el.dataset.rank=i+1;el.dataset.effect='';
+        el.style.transform='translate3d('+x+'px,'+tag+'px,0) translate(-50%,-100%)';
+      });
+    }
+
+    // 시상식 전용 조명과 관중석 배경은 크기가 변할 때만 그린다.
+    function awardsBackdrop(ctx,w,h) {
+      const bg=ctx.createLinearGradient(0,0,0,h);
+      bg.addColorStop(0,'#10275f');bg.addColorStop(.56,'#2e7fc9');
+      bg.addColorStop(.8,'#17489a');bg.addColorStop(1,'#102564');
+      ctx.fillStyle=bg;ctx.fillRect(0,0,w,h);
+      const glow=ctx.createRadialGradient(w*.6,h*.52,0,w*.6,h*.52,w*.52);
+      glow.addColorStop(0,'#70eeff83');glow.addColorStop(1,'#327df400');
+      ctx.fillStyle=glow;ctx.fillRect(0,0,w,h);
+      for(let i=0;i<140;i++){
+        const x=w*((i*67)%143)/143, y=h*(.04+.62*((i*31)%137)/137);
+        ctx.fillStyle=i%4?'#ceeaff66':'#ffe784';
+        ctx.fillRect(x,y,i%3+1,i%3+1);
+      }
+      for(const s of [-1,1]){
+        ctx.save();
+        ctx.translate(w*(s===1?.91:.09),h*.055);ctx.rotate(s*.44);
+        const beam=ctx.createLinearGradient(0,0,0,h*.83);
+        beam.addColorStop(0,'#d7f7ff50');beam.addColorStop(1,'#cdfaff00');
+        ctx.fillStyle=beam;ctx.beginPath();ctx.moveTo(-w*.045,0);ctx.lineTo(w*.045,0);
+        ctx.lineTo(w*.19,h*.87);ctx.lineTo(-w*.19,h*.87);ctx.fill();
+        ctx.shadowColor='#dcfbff';ctx.shadowBlur=17;ctx.fillStyle='#e7fdff';
+        for(let j=0;j<16;j++)ctx.fillRect((j%8-4)*w*.012,Math.floor(j/8)*h*.015,w*.009,h*.01);
+        ctx.restore();
+      }
+      for(let i=0;i<6;i++){
+        ctx.strokeStyle=i===0?'#54ceff':'#aadfff27';
+        ctx.lineWidth=i===0?4:2;
+        ctx.beginPath();ctx.ellipse(w*.5,h*1.32,w*(.9-i*.065),h*(.63-i*.043),0,0,TAU);ctx.stroke();
+      }
+    }
 
     function placeLabels(project) {
       const occupied = [];
@@ -87,6 +163,11 @@
       side = !mobile && rect ? rect.right + 12 : 0;
       top = mobile ? (racing ? 174 : 58) : 76;
       bottom = mobile && racing ? 126 : mobile && rect ? height-rect.top+(phase==='lobby'?62:0) : phase === 'lobby' ? 112 : 86;
+      if(phase==='podium'){
+        bottom=mobile && rect?.height ? height-rect.top : 0;
+        if(!rect?.width)side=0;
+        arrange();
+      }
       cut = true;
     }
 
@@ -154,7 +235,8 @@
           }
         }
         update();
-        return {update, dispose() { for (const {mesh} of meshes) {scene.remove(mesh);mesh.dispose();} }};
+        return {update, moveTo(target){for(const {mesh} of meshes)target.add(mesh);},
+          dispose(){for(const {mesh} of meshes){mesh.removeFromParent();mesh.dispose();}}};
       }
       const dark = '#302036', cream = '#fff8df', pink = '#ff96aa';
       function animal(parent,id) {
@@ -248,10 +330,41 @@
         part(root,ball,'#7a311d',.16,.031,.1,2.86,.01,1.78).userData.shadow=true;
         const shadow = part(root,ball,'#562432',0,.039,0,2.4,.01,1.44);
         shadow.userData.shadow=true;
-        return { root,body,skull,tail,legs,wings,jet,shadow,baseY:skull.position.y,head:is(0)?3.19:is(21,8,9)?2.81:2.45 };
+        return { root,body,skull,tail,legs,wings,jet,shadow,baseY:skull.position.y,head:headHeight(id) };
       }
 
-      let world, team, models, podium, water, weather, signs=[], fireworks=[];
+      let world, team, models, podium, stands, water, weather, signs=[], fireworks=[];
+      const awards=new T.Scene(), frontCamera=new T.OrthographicCamera();
+      const backdrop=document.createElement('canvas');
+      backdrop.width=1600;backdrop.height=900;
+      awardsBackdrop(backdrop.getContext('2d'),1600,900);
+      awards.background=new T.CanvasTexture(backdrop);
+      awards.background.colorSpace=T.SRGBColorSpace;
+      awards.add(hemi.clone(),sun.clone());
+      const tilt=.14,center=length+3;
+      frontCamera.position.set(center+60,60*Math.tan(tilt),0);
+      frontCamera.lookAt(center,0,0);
+      frontCamera.updateMatrixWorld();
+      let fitted;
+      function fitAwards(){
+        if(fitted===layout)return;
+        fitted=layout;
+        const {cx,cy,unit,slots}=layout;
+        Object.assign(frontCamera,{left:-cx/unit,right:(width-cx)/unit,top:cy/unit,bottom:(cy-height)/unit});
+        frontCamera.updateProjectionMatrix();
+        for(const m of models)m.root.scale.setScalar(0);
+        stands.forEach((stand,i)=>{
+          const slot=slots[i];
+          stand.scale.setScalar(slot?1:0);
+          if(!slot)return;
+          const dx=-slot.row*3.6;
+          const y=(cy-slot.base)/unit/Math.cos(tilt)+dx*Math.tan(tilt);
+          stand.position.set(dx,y,(cx-slot.x)/unit);
+          const m=models[slot.racer.idx];
+          m.root.scale.setScalar(1);
+          m.root.position.set(center+dx,y+stepHeight(i)+.07,stand.position.z);
+        });
+      }
       function sign(parent,text,x,y,z,w,h,bg,rot=0) {
         const map=document.createElement('canvas');
         map.width=768;map.height=192;
@@ -431,17 +544,26 @@
         const actors=new T.Group();
         models=groups.map(g=>animal(actors,g.ani));
         podium=group(actors,length+3,0,0);
-        for(let i=0;i<Math.min(3,groups.length);i++){
-          const z=[0,2.8,-2.8][i],h=[2,1.33,.87][i];
-          part(podium,rounded,['#ffb617','#9bb4e5','#de7e49'][i],0,h/2,z,2.7,h,2.79);
-          part(podium,rounded,'#fffbea',0,h,z,2.76,.15,2.8);
-          const digit=group(podium,1.36,h*.52,z);
-          digit.scale.setScalar(Math.min(1,h*.88));
-          for(const j of [[1,2],[0,1,3,4,6],[0,1,2,3,6]][i]){
-            const horizontal=j%3===0;
-            part(digit,cube,'#ffffff',0,[.36,.18,-.18,-.36,-.18,.18,0][j],[0,-.2,-.2,0,.2,.2,0][j],.07,horizontal?.1:.41,horizontal?.5:.1,false);
-          }
-        }
+        // 같은 순위 좌표에 금·은·동 단상과 두 자리까지 표시하는 번호 발판을 조립한다.
+        const numbers=['012345','12','01346','01236','1256','02356','023456','012','0123456','012356'];
+        stands=groups.map((_,i)=>{
+          const stand=group(podium),h=stepHeight(i);
+          part(stand,rounded,podiumColor(i),0,h/2,0,2.34,h,3.04);
+          part(stand,rounded,i<3?'#fff9df':'#d5faff',0,h,0,2.4,.14,3.1);
+          part(stand,rounded,'#153475',0,.025,0,2.31,.12,2.94);
+          const digits=String(i+1);
+          [...digits].forEach((num,col)=>{
+            const label=group(stand,1.185,h*.5,(digits.length-1-2*col)*.31);
+            label.scale.setScalar(Math.min(1.16,h*.86));
+            for(const segment of numbers[num]){
+              const horizontal=segment%3===0;
+              part(label,cube,'#ffffff',0,[.36,.18,-.18,-.36,-.18,.18,0][segment],
+                [0,-.2,-.2,0,.2,.2,0][segment],.07,horizontal?.116:.44,horizontal?.51:.116,false);
+            }
+          });
+          return stand;
+        });
+        fitted=null;
         team=batch(actors,true);
       };
 
@@ -531,8 +653,17 @@
       }
       function fire() {
         const cloud=points(82,.165,['#ffeb35','#ff507b','#34ffeb','#fff8df'][Math.floor(Math.random()*4)]);
+        if(phase==='podium'){
+          awards.add(cloud);
+          cloud.material.size=clamp(layout.unit*.066,2,7);
+        }
         const origin=new T.Vector3((phase==='podium'?length+3:(snapshot?.overallProgress||0)*length)-2,
           2.3+Math.random()*2,(Math.random()-.5)*Math.min(12,groups.length*3));
+        if(phase==='podium'){
+          origin.x=center-10;
+          origin.y=(layout.cy-layout.visibleRect.top)/layout.unit*(.28+Math.random()*.46);
+          origin.z=(Math.random()-.5)*(layout.visibleRect.right-layout.visibleRect.left)/layout.unit;
+        }
         const speed=Array.from({length:82},()=>new T.Vector3().randomDirection().multiplyScalar(2+Math.random()*5));
         fireworks.push({cloud,origin,speed,born:time});
         if(fireworks.length>12)removeMesh(fireworks.shift().cloud);
@@ -541,7 +672,7 @@
       const confetti=new T.InstancedMesh(cube,flat,144);
       const strip=new T.Object3D();
       confetti.frustumCulled=false;
-      scene.add(confetti);
+      awards.add(confetti);
       const pieces=Array.from({length:144},(_,i)=>{
         confetti.setColorAt(i,new T.Color(['#ff4471','#ffd729','#46ffe1','#479aff','#b864ff'][i%5]));
         return {phase:Math.random()*2,dx:Math.random()*4-2,dz:Math.random()*9-4.5,spin:Math.random()*6};
@@ -551,7 +682,9 @@
         if(!confetti.visible)return;
         pieces.forEach(({phase,dx,dz,spin},i)=>{
           const t=(age+phase)%2.4;
-          strip.position.set(length+3+dx+Math.sin(t*4+spin)*.3,7-3.6*t,dz+Math.cos(t*3+spin)*.35);
+          const rect=layout.visibleRect;
+          strip.position.set(center-8+dx,(layout.cy-rect.top)/layout.unit*(1-t*.54),
+            dz*(rect.right-rect.left)/(9*layout.unit)+Math.cos(t*3+spin)*.35);
           strip.scale.set(.09,.19,.015);
           strip.rotation.set(t*6+spin,spin+t*5,spin+t*3);
           strip.updateMatrix();confetti.setMatrixAt(i,strip.matrix);
@@ -568,17 +701,24 @@
           pts.needsUpdate=true;weather.position.x=Math.sin(time)*.7;
         }
         const podiumView=phase==='podium';
+        const target=podiumView?awards:scene;
+        if(podium.userData.target!==target){
+          team.moveTo(target);
+          podium.userData.target=target;
+        }
         podium.scale.setScalar(podiumView?1:0);
+        if(podiumView)fitAwards();
         models.forEach((m,i)=>{
           const r=snapshot?.racers[i],fx=r?.activeEffect;
-          const win=podiumView?order.findIndex(o=>o.idx===i):-1;
           const run=phase==='race'&&!r?.done;
           const a=stride*17+i, b=time*3+i*1.8;
           const sleep=fx==='sleep'||fx==='rest', spin=fx==='slip';
-          m.root.scale.setScalar(podiumView&&win>2?0:1);
-          if(podiumView)m.root.position.set(length+3,[2.08,1.41,.95][win]||0,[0,2.8,-2.8][win]||0);
-          else m.root.position.set((r?.progress||0)*length,.015,laneZ(i));
-          m.body.position.y=run&&!sleep?.19*Math.abs(Math.sin(a)):r?.done?.44*Math.abs(Math.sin(b*1.52)):.03*(1+Math.sin(b));
+          if(!podiumView){
+            m.root.scale.setScalar(1);
+            m.root.position.set((r?.progress||0)*length,.015,laneZ(i));
+          }
+          m.body.position.y=podiumView?.13*Math.abs(Math.sin(b)):run&&!sleep?.19*Math.abs(Math.sin(a)):
+            r?.done?.44*Math.abs(Math.sin(b*1.52)):.03*(1+Math.sin(b));
           m.body.rotation.y=spin?time*11:Math.sin(b)*.063;
           m.body.rotation.z=sleep?-.22:run?.075*Math.cos(a*2):0;
           m.skull.position.y=m.baseY+Math.sin(b)*.042;
@@ -588,7 +728,9 @@
           m.wings.forEach((wing,j)=>wing.rotation.x=Math.sin(run?a:b)*(j?1:-1)*.6);
           m.jet.scale.setScalar(['boost','spurt'].includes(fx)?1+Math.sin(a*3)*.18:0);
         });
-        team.update();frameCamera(dt);celebrate(time-resultAt);
+        team.update();
+        if(!podiumView)frameCamera(dt);
+        celebrate(time-resultAt);
         if(podiumView && time-resultAt<6 && time-prevBurst>.34){fire();prevBurst=time;}
         while(bursts.length){bursts.pop();fire();}
         fireworks=fireworks.filter(({cloud,origin,speed,born})=>{
@@ -598,12 +740,16 @@
           speed.forEach((s,i)=>p.setXYZ(i,origin.x+s.x*t,origin.y+s.y*t+3*t-4.8*t*t,origin.z+s.z*t));
           p.needsUpdate=true;cloud.material.opacity=1-t/1.36;return true;
         });
+        if(podiumView){
+          renderer.render(awards,frontCamera);
+          return;
+        }
         renderer.render(scene,camera);
         placeLabels(i=>{
           const m=models[i];if(!m.root.scale.x)return;
           v.copy(m.root.position);
           const wide=phase==='race' && mode==='wide' && (width-side)/height>=.86 && !yaw;
-          v.y+=wide?1:m.head+(podiumView?.28:0);
+          v.y+=wide?1:m.head;
           v.project(camera);
           if(Math.abs(v.z)>1)return;
           return {x:(v.x+1)*width/2,y:(1-v.y)*height/2};
@@ -617,11 +763,27 @@
       buildWorld=buildTeam=()=>{};
       render=()=>{
         if(canvas.width!==width||canvas.height!==height){canvas.width=width;canvas.height=height;}
+        if(phase==='podium'){
+          awardsBackdrop(ctx,width,height);
+          const {slots,unit}=layout;
+          ctx.textAlign='center';
+          slots.forEach(({x,foot,base,racer},rank)=>{
+            ctx.fillStyle=podiumColor(rank);
+            ctx.beginPath();ctx.roundRect(x-unit*1.5,foot,unit*3,base-foot,unit*.15);ctx.fill();
+            ctx.fillStyle='white';
+            ctx.fillRect(x-unit*1.5,foot,unit*3,unit*.13);
+            ctx.font='900 '+unit*.79+'px system-ui';
+            ctx.fillText(rank+1,x,(foot+base)/2+unit*.32);
+            ctx.font=unit*2.15+'px sans-serif';
+            ctx.fillText(racer.emoji,x,foot-unit*(.26+.1*Math.sin(time*3+rank)));
+          });
+          return;
+        }
         const [sky,haze,ground,track,accent]=palettes[theme];
         const grad=ctx.createLinearGradient(0,0,0,height*.6);
         grad.addColorStop(0,sky);grad.addColorStop(1,haze);ctx.fillStyle=grad;ctx.fillRect(0,0,width,height);
         const w=width-side,h=height-top-bottom,base=top+h*.22;
-        const lane=h*.74/groups.length,points=[],win=phase==='podium';
+        const lane=h*.74/groups.length,points=[];
         const lobby=phase==='lobby'||phase==='countdown',cx=side+w*.5;
         const dot=(x,y,rx,ry,color)=>{
           ctx.fillStyle=color;ctx.beginPath();ctx.ellipse(x,y,rx,ry,0,0,TAU);ctx.fill();
@@ -639,22 +801,19 @@
         for(let j=0;j<=groups.length;j++){
           const dx=(j/groups.length-.5)*span;
           ctx.beginPath();
-          if(lobby||win){ctx.moveTo(cx+dx*.82,base);ctx.lineTo(cx+dx*1.65,height);}
+          if(lobby){ctx.moveTo(cx+dx*.82,base);ctx.lineTo(cx+dx*1.65,height);}
           else{ctx.moveTo(0,base+j*lane);ctx.lineTo(width,base+j*lane);}
           ctx.stroke();
         }
-        if(!lobby&&!win)for(let j=0;j<groups.length*4;j++){
+        if(!lobby)for(let j=0;j<groups.length*4;j++){
           ctx.fillStyle=j%2?'#222':'white';ctx.fillRect(width-w*.11,base+j*lane/4,12,lane/4);
         }
         groups.forEach((g,i)=>{
-          const r=snapshot?.racers[i],rank=order.findIndex(a=>a.idx===i);
-          if(win&&rank>2)return;
-          const progress=r?.progress||0;
-          const size=Math.min(104,h*.31,win?w*.22:lobby?span/groups.length*.87:lane*.66)/zoom;
-          const x=win?side+w*[.5,.23,.77][rank]:lobby?cx+span*((i+.5)/groups.length-.5):
+          const progress=snapshot?.racers[i]?.progress||0;
+          const size=Math.min(104,h*.31,lobby?span/groups.length*.87:lane*.66)/zoom;
+          const x=lobby?cx+span*((i+.5)/groups.length-.5):
             side+w*(.12+.76*progress)+Math.sin(yaw)*i;
-          const y=win?base+h*(.31+rank*.1):lobby?base+h*(.45+.058*Math.cos(i+yaw)):base+(i+.88)*lane;
-          if(win){ctx.fillStyle=['#ffb617','#9bb4e5','#de7e49'][rank];ctx.fillRect(x-w*.123,y,w*.246,h*.45);}
+          const y=lobby?base+h*(.45+.058*Math.cos(i+yaw)):base+(i+.88)*lane;
           dot(x,y,size*.48,size*.114,'#431b314d');
           ctx.fillStyle='#fff';ctx.font=size+'px sans-serif';ctx.textAlign='center';
           ctx.fillText(core.ANIMALS[g.ani].emoji,x,y-3-Math.abs(Math.sin(stride*9+i))*size*.1);
@@ -714,11 +873,15 @@
       phase=next;order=results;
       if(next==='lobby'||next==='countdown'){snapshot=null;cue=null;focusIds=null;}
       if(next==='podium')resultAt=time;
+      else {
+        labels.forEach(el=>{delete el.dataset.rank;});
+        container.classList.remove('tiny-tags');
+      }
       reset();measure();
     }
     const observer=new ResizeObserver(measure);
     observer.observe(container);
-    for(const el of document.querySelectorAll('[data-view]'))observer.observe(el);
+    for(const el of document.querySelectorAll('[data-view],#podiumTools,header'))observer.observe(el);
     function loop(now){
       const dt=clamp((now-last)/1000,0,.1);last=now;time+=dt;
       stride+=dt*(snapshot?.photoFinishActive?.55:1);
@@ -726,7 +889,11 @@
       requestAnimationFrame(loop);
     }
     measure();requestAnimationFrame(loop);
-    return {setGroups,setPhase,setTheme(id){if(palettes[id]&&id!==theme){theme=id;buildWorld();}},
+    function setPodiumView(view){
+      closeUp=view==='top';
+      if(phase==='podium')measure();
+    }
+    return {setGroups,setPhase,setPodiumView,setTheme(id){if(palettes[id]&&id!==theme){theme=id;buildWorld();}},
       setCameraMode(id){mode=id;reset();},update(s,cam,indices){snapshot=s;cue=cam;focusIds=indices;},
       cheer(){if(bursts.length<5)bursts.push(time);},resetCamera:reset};
   }
