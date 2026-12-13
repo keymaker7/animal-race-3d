@@ -22,6 +22,8 @@
     let width, height, side, top, bottom, yaw = 0, pitch = 0, zoom = 1;
     let last = performance.now(), time = 0, stride = 0, labels = [], bursts = [];
     let render, buildWorld, buildTeam, cue, focusIds, cut = true, resultAt = 0;
+    let replaying=false, motionMs=0, clearBursts=false;
+    const raceTime=()=>phase==='race'?(snapshot?.elapsedMs??0)/1000:time;
     const laneZ = i => (i - (groups.length - 1) / 2) * spacing;
     const halfTrack = () => groups.length * spacing / 2;
     const touches = new Map();
@@ -193,10 +195,14 @@
         el.classList.toggle('beside',wide);
         const w = el.offsetWidth, h = el.offsetHeight;
         const x = clamp(point.x-(wide?w/2+24:0), side+w/2+3, width-w/2-3);
-        let y = Math.max(point.y+(wide?h*.52:0), top+h);
-        for (let n = 0; n < 5 && occupied.some(p => Math.abs(p.x-x) < (p.w+w)/2+3 && Math.abs(p.y-y)<h+3); n++) y-=h+4;
-        if (y < top+h-4) { el.hidden=true; return; }
-        occupied.push({x,y,w});
+        // 전체 조망에서는 레인 순서대로 아래쪽으로 밀고, 다른 각도에서는 머리 위로 올린다.
+        let y = clamp(point.y+(wide?h*.52:0),top+h,height-bottom-2);
+        let hit;
+        while ((hit=occupied.find(p=>Math.abs(p.x-x)<(p.w+w)/2+3 && y>p.y-p.h-3 && y-h<p.y+3))){
+          y=wide?hit.y+h+4:hit.y-hit.h-4;
+        }
+        if(y<top+h-1||y>height-bottom){el.hidden=true;return;}
+        occupied.push({x,y,w,h});
         el.style.transform = 'translate3d('+Math.round(x-w/2)+'px,'+Math.round(y-h)+'px,0)';
         el.dataset.effect = ['rest','sleep'].includes(r?.activeEffect) ? 'Zzz' : '';
       });
@@ -210,6 +216,12 @@
       side = !mobile && rect ? rect.right + 12 : 0;
       top = mobile ? (racing ? 174 : 58) : 76;
       bottom = mobile && racing ? 126 : mobile && rect ? height-rect.top+(phase==='lobby'?62:0) : phase === 'lobby' ? 112 : 86;
+      if(racing){
+        const bar=document.getElementById('transport')?.getBoundingClientRect();
+        const ticker=document.getElementById('ticker')?.getBoundingClientRect();
+        if(replaying&&bar?.height)bottom=height-bar.top+8;
+        top=Math.max(top,(ticker?.bottom??0)+6,mobile?(rect?.bottom??0)+4:0);
+      }
       if(phase==='podium'){
         bottom=mobile && rect?.height ? height-rect.top : 0;
         if(!rect?.width)side=0;
@@ -554,6 +566,7 @@
           weather=points(space?1900:1100,space?.139:.115,0xffffff);
           const p=weather.geometry.attributes.position;
           for(let i=0;i<p.count;i++)p.setXYZ(i,rand()*115-35,rand()*38-(space?9:0),rand()*84-42);
+          if(snow)weather.userData.startY=Float32Array.from({length:p.count},(_,i)=>p.getY(i));
           if(space){
             for(const [x,y,z,d] of [[-19,9,-14,10],[57,12,-24,14],[10,10,31,9]]) {
               orb('#ffa265',x,y,z,d);
@@ -639,7 +652,7 @@
         } else if(mode==='finish') {
           x=length-(1-p)*7;az=1.03;el=.45;dist=Math.max(fit, (1-p)*42);
         } else if(mode==='chase') {
-          x=length*p+2;z=laneZ(focus);az=2.73;el=.33;dist=10;
+          x=length*p+(portrait?.65:2);z=laneZ(focus);az=2.73;el=.33;dist=Math.max(10,7/aspect,8*vertical);
         } else {
           // 디렉터가 없을 때만 진행률로 컷을 선택한다. 수동 카메라는 위에서 우선 처리한다.
           const fallbackShot = snapshot?.photoFinishActive || p>.94 ? 'photo_finish'
@@ -712,7 +725,7 @@
           origin.z=(Math.random()-.5)*(layout.visibleRect.right-layout.visibleRect.left)/layout.unit;
         }
         const speed=Array.from({length:82},()=>new T.Vector3().randomDirection().multiplyScalar(2+Math.random()*5));
-        fireworks.push({cloud,origin,speed,born:time});
+        fireworks.push({cloud,origin,speed,born:raceTime()});
         if(fireworks.length>12)removeMesh(fireworks.shift().cloud);
       }
       // 시상대 양옆에서 튀어 오른 색종이가 회전하면서 떨어진다.
@@ -741,11 +754,18 @@
       let prevBurst=0;
       render=dt=>{
         if(canvas.width!==Math.floor(width*renderer.getPixelRatio()) || canvas.height!==Math.floor(height*renderer.getPixelRatio())) renderer.setSize(width,height,false);
-        if(water)waveTime.value=time;
+        const animationTime=raceTime();
+        if(clearBursts){
+          fireworks.forEach(({cloud})=>removeMesh(cloud));fireworks=[];clearBursts=false;
+        }
+        if(water)waveTime.value=animationTime;
         if(weather && theme==='snow'){
           const pts=weather.geometry.attributes.position;
-          for(let i=0;i<pts.count;i++)pts.setY(i,pts.getY(i)<-.2?29:pts.getY(i)-dt*(1.25+i%4*.36));
-          pts.needsUpdate=true;weather.position.x=Math.sin(time)*.7;
+          for(let i=0;i<pts.count;i++){
+            const drop=animationTime*(1.25+i%4*.36);
+            pts.setY(i,(weather.userData.startY[i]+38-drop%38)%38-.2);
+          }
+          pts.needsUpdate=true;weather.position.x=Math.sin(animationTime)*.7;
         }
         const podiumView=phase==='podium';
         const target=podiumView?awards:scene;
@@ -758,7 +778,7 @@
         models.forEach((m,i)=>{
           const r=snapshot?.racers[i],fx=r?.activeEffect;
           const run=phase==='race'&&!r?.done;
-          const a=stride*17+i, b=time*3+i*1.8;
+          const a=stride*17+i, b=animationTime*3+i*1.8;
           const sleep=fx==='sleep'||fx==='rest', spin=fx==='slip';
           if(!podiumView){
             m.root.scale.setScalar(1);
@@ -766,7 +786,7 @@
           }
           m.body.position.y=podiumView?.13*Math.abs(Math.sin(b)):run&&!sleep?.19*Math.abs(Math.sin(a)):
             r?.done?.44*Math.abs(Math.sin(b*1.52)):.03*(1+Math.sin(b));
-          m.body.rotation.y=spin?time*11:Math.sin(b)*.063;
+          m.body.rotation.y=spin?animationTime*11:Math.sin(b)*.063;
           m.body.rotation.z=sleep?-.22:run?.075*Math.cos(a*2):0;
           m.skull.position.y=m.baseY+Math.sin(b)*.042;
           m.skull.rotation.z=sleep?-.34:.047*Math.sin(b);
@@ -781,7 +801,7 @@
         if(podiumView && time-resultAt<6 && time-prevBurst>.34){fire();prevBurst=time;}
         while(bursts.length){bursts.pop();fire();}
         fireworks=fireworks.filter(({cloud,origin,speed,born})=>{
-          const t=time-born;
+          const t=animationTime-born;
           if(t>1.36){removeMesh(cloud);return false;}
           const p=cloud.geometry.attributes.position;
           speed.forEach((s,i)=>p.setXYZ(i,origin.x+s.x*t,origin.y+s.y*t+3*t-4.8*t*t,origin.z+s.z*t));
@@ -867,9 +887,10 @@
           ctx.fillText(core.ANIMALS[g.ani].emoji,x,y-3-Math.abs(Math.sin(stride*9+i))*size*.1);
           points[i]={x,y:y-size*1.18};
         });
-        bursts=bursts.filter(t=>time-t<1);
+        const now=raceTime();
+        bursts=bursts.filter(t=>now-t<1);
         for(const t of bursts)for(let i=0;i<36;i++){
-          ctx.fillStyle=i%2?'gold':'white';ctx.fillRect(side+w/2+Math.cos(i)*(time-t)*250,base+Math.sin(i)*(time-t)*230,7,7);
+          ctx.fillStyle=i%2?'gold':'white';ctx.fillRect(side+w/2+Math.cos(i)*(now-t)*250,base+Math.sin(i)*(now-t)*230,7,7);
         }
         placeLabels(i=>points[i]);
       };
@@ -918,8 +939,10 @@
       if(rebuild)buildTeam();
     }
     function setPhase(next,results=[]) {
-      phase=next;order=results;
-      if(next==='lobby'||next==='countdown'){snapshot=null;cue=null;focusIds=null;}
+      replaying=next==='replay';
+      phase=replaying?'race':next;order=results;
+      bursts=[];clearBursts=true;
+      if(phase!=='race'){snapshot=null;cue=null;focusIds=null;}
       if(next==='podium')resultAt=time;
       else {
         labels.forEach(el=>{
@@ -933,10 +956,10 @@
     }
     const observer=new ResizeObserver(measure);
     observer.observe(container);
-    for(const el of document.querySelectorAll('[data-view],#podiumTools,header'))observer.observe(el);
+    for(const el of document.querySelectorAll('[data-view],#podiumTools,header,#transport,#ticker,.board'))observer.observe(el);
     function loop(now){
       const dt=clamp((now-last)/1000,0,.1);last=now;time+=dt;
-      stride+=dt*(snapshot?.photoFinishActive?.55:1);
+      stride=phase==='race'?motionMs/1000:stride+dt;
       if(groups.length&&width&&height)render(dt);
       requestAnimationFrame(loop);
     }
@@ -946,8 +969,12 @@
       if(phase==='podium')measure();
     }
     return {setGroups,setPhase,setPodiumView,setTheme(id){if(palettes[id]&&id!==theme){theme=id;buildWorld();}},
-      setCameraMode(id){mode=id;reset();},update(s,cam,indices){snapshot=s;cue=cam;focusIds=indices;},
-      cheer(){if(bursts.length<5)bursts.push(time);},resetCamera:reset};
+      setCameraMode(id){mode=id;reset();},
+      update(s,cam,indices,motion=s.elapsedMs,jump=false){
+        snapshot=s;cue=cam;focusIds=indices;motionMs=motion;
+        if(jump){cut=true;bursts=[];clearBursts=true;}
+      },
+      cheer(){if(bursts.length<5)bursts.push(raceTime());},resetCamera:reset};
   }
   core.createScene3D=createScene3D;
 })(window.AnimalRaceCore);

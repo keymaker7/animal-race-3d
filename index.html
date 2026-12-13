@@ -13,6 +13,8 @@
   <div id="vignette"></div>
   <header>
     <h1><svg viewBox="0 0 74 60" aria-hidden="true"><path d="M4 20h30M1 31h28M10 42h15" stroke="white" stroke-width="6" stroke-linecap="round"/><g fill="#ff7435" stroke="white" stroke-width="3"><path d="M30 35Q43 13 56 33Q75 53 56 54Q46 50 35 54Q15 55 30 35Z"/><ellipse cx="24" cy="23" rx="7" ry="10"/><ellipse cx="38" cy="13" rx="7" ry="10"/><ellipse cx="54" cy="14" rx="7" ry="10"/><ellipse cx="66" cy="26" rx="6" ry="9"/></g></svg><span>동물 달리기</span><em>3D</em></h1>
+    <strong id="replayBadge" hidden>📼 REPLAY · 다시보기</strong>
+    <div id="ticker" hidden><b>LIVE</b><div id="caption"><span id="line" role="status"></span></div></div>
     <nav aria-label="경주 도구">
       <div class="tools glass">
         <button id="music" data-icon="music" aria-label="배경음" title="배경음"></button>
@@ -46,9 +48,22 @@
         <div class="row"><h2><i></i>실시간 순위</h2><button id="abort" data-icon="home" aria-label="경주 중단 후 처음으로"></button></div>
         <div id="ranking"></div>
       </aside>
-      <div id="ticker"><b>LIVE</b><span id="line" role="status"></span></div>
       <div id="progress"><div></div></div>
-      <div id="cameras" class="glass" aria-label="카메라 선택"></div>
+      <div id="transport">
+        <div id="playback" hidden>
+          <button id="playPause" class="blue">Ⅱ 일시정지</button>
+          <output id="replayTime" aria-live="off"></output>
+          <input id="seek" type="range" min="0" value="0" step="any" aria-label="다시보기 재생 위치">
+          <div id="speeds" class="segments" role="group" aria-label="재생 속도">
+            <button data-speed="0.5">0.5x</button><button data-speed="1" aria-pressed="true">1x</button><button data-speed="2">2x</button>
+          </div>
+        </div>
+        <div id="cameras" class="glass" aria-label="카메라 선택"></div>
+        <div id="replayActions" hidden>
+          <button id="highlight" title="선두가 78% 지점을 통과한 순간으로 이동">🔥 막판 하이라이트</button>
+          <button id="backResult">🏆 결과로 돌아가기</button>
+        </div>
+      </div>
       <button id="cheer" class="primary" data-icon="megaphone">응원 <span id="cheers">0</span><kbd>Space</kbd></button>
       <div id="countdown" aria-live="assertive"></div>
       <div id="photo" hidden>포토 피니시</div>
@@ -59,6 +74,7 @@
         <button id="showAll" aria-pressed="true">🐾 전체 순위 도열</button>
         <button id="showTop" aria-pressed="false">🥇 1~3위 클로즈업</button>
       </div>
+      <button id="replay" class="watch">🎬 경주 다시보기</button>
       <button id="toggleResult" aria-controls="result" aria-expanded="true">패널 접기</button>
     </div>
     <section id="result" class="panel glass" data-view="podium" hidden>
@@ -70,7 +86,10 @@
         <div class="segments" id="times"><button>1분</button><button>2분</button><button>3분</button><button>+30초</button></div>
         <div class="row"><button id="toggleTimer" class="blue">시작</button><button id="resetTimer" data-icon="reset" aria-label="타이머 초기화"></button><button id="done" data-icon="check">발표 완료</button></div>
       </div>
-      <label class="exclude"><input type="checkbox" id="exclude"> 1등도 재경주에서 제외</label>
+      <div class="row result-actions">
+        <label class="exclude"><input type="checkbox" id="exclude"> 1등도 재경주에서 제외</label>
+        <button id="panelReplay" class="watch">🎬 경주 다시보기</button>
+      </div>
       <button class="primary" id="again" data-icon="play"></button>
       <button id="home" data-icon="home">처음으로</button>
     </section>

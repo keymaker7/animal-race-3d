@@ -528,3 +528,57 @@ test('테마송 디코딩 실패 시 로컬 MP3를 오디오 요소로 반복 �
   audio.stopBgm();
   assert.equal(player.playing, false);
 });
+
+test('다시보기는 역순 탐색해도 전 프레임의 순위·돌발 효과·자막·카메라를 보존한다', () => {
+  const core = boot({crypto: seeded(42)});
+  const tape = core.createRaceReplay(), frames = [], events = [];
+  let final;
+  const session = core.createRaceSession({
+    groups: teams, durationMode: 'fast', eventRate: 'high',
+    onEvent({event, idx, elapsedMs}) {
+      const item = {type: event.type, idx, elapsedMs};
+      events.push(item);
+      tape.addEvent(item);
+    },
+    onTick(snapshot) {
+      const caption = snapshot.leader.name + ' 선두!';
+      const camera = snapshot.photoFinishActive ? 'photo_finish' : 'leader_chase';
+      tape.record(snapshot, {caption, camera});
+      frames.push({snapshot, caption, camera});
+    },
+    onComplete(order) { final = order; }
+  });
+  assert.equal(tape.sample(0), null);
+  while (!final) session.stepManual(16);
+  assert.equal(tape.durationMs, final.at(-1).finishMs);
+  assert.equal(tape.sample(0).snapshot.overallProgress, 0);
+  assert.ok(Math.abs(tape.sample(tape.highlightMs).snapshot.overallProgress - .78) < 1e-9);
+  assert.ok(events.length > 1);
+  assert.deepEqual([...tape.eventsBetween(0, tape.durationMs)], events);
+  assert.deepEqual([...tape.eventsBetween(events[0].elapsedMs, events[1].elapsedMs)], [events[1]]);
+  const end = tape.sample(tape.durationMs + 1).snapshot;
+  assert.deepEqual([...end.racers].sort((a,b) => a.liveRank-b.liveRank).map(r => r.idx), [...final].map(r => r.idx));
+  for (const {snapshot, caption, camera} of frames.reverse()) {
+    const frame = tape.sample(snapshot.elapsedMs);
+    assert.deepEqual(frame.snapshot, snapshot);
+    assert.equal(frame.caption, caption);
+    assert.equal(frame.camera, camera);
+  }
+});
+
+test('다시보기는 0.5배속 중간 위치를 보간하고 다음 틱의 골인과 자막을 앞당기지 않는다', () => {
+  const tape = boot().createRaceReplay();
+  for (const [elapsedMs, progress] of [[0,0], [100,.9], [200,1]]) {
+    const leader = {idx:0, progress, done:progress===1, activeEffect:progress===.9?'boost':null};
+    tape.record({elapsedMs, overallProgress:progress, racers:[leader], leader,
+      timeScale: progress === .9 ? .55 : 1}, {caption:progress===1?'골인!':'달려요!'});
+  }
+  const middle = tape.sample(150);
+  assert.equal(middle.snapshot.leader.progress, .95);
+  assert.equal(middle.snapshot.leader.done, false);
+  assert.equal(middle.snapshot.leader.activeEffect, 'boost');
+  assert.equal(middle.caption, '달려요!');
+  assert.equal(middle.motionMs, 127.5);
+  assert.equal(tape.sample(200).caption, '골인!');
+  assert.equal(tape.sample(100).snapshot.leader.progress, .9);
+});

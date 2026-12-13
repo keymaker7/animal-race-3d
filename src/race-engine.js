@@ -241,6 +241,61 @@
     return { start, stop, triggerCheer, isRunning: () => running, stepManual };
   }
 
-  Object.assign(core, { ANIMALS, THEMES, DURATION_MODES, EVENTS, shuffleArray,
+  // 경주마다 새로 만들어, 엔진이 매 틱 새로 만든 스냅샷과 해당 시점의 방송 정보를 보관한다.
+  function createRaceReplay() {
+    const frames = [], events = [];
+    let highlightMs;
+    function record(snapshot, broadcast) {
+      const {elapsedMs, overallProgress} = snapshot;
+      if (!frames.length && elapsedMs > 0) {
+        const racers = snapshot.racers.map((r, i) => ({
+          ...r, progress: 0, liveRank: i + 1, done: false, finishRank: null, activeEffect: null
+        }));
+        frames.push({snapshot: {elapsedMs: 0, overallProgress: 0, racers, leader: racers[0],
+          photoFinishActive: false, finalLapActive: false, timeScale: 1},
+          caption: '출발! 힘차게 달려요!', camera: 'start_sweep', motionMs: 0});
+      }
+      const prev = frames.at(-1);
+      const dt = prev ? elapsedMs - prev.snapshot.elapsedMs : 0;
+      if (highlightMs === undefined && overallProgress >= .78) {
+        const start = prev?.snapshot.overallProgress ?? 0;
+        highlightMs = elapsedMs - dt * (overallProgress - .78) / (overallProgress - start);
+      }
+      const motionMs = (prev?.motionMs ?? 0) + dt * (prev?.snapshot.timeScale ?? 1);
+      const frame = {...broadcast, snapshot, motionMs};
+      frames.push(frame);
+      return frame;
+    }
+
+    function sample(ms) {
+      if (!frames.length) return null;
+      // 탐색 방향과 무관하게 현재 시각 직전의 프레임을 찾는다.
+      let lo = 0, hi = frames.length;
+      while (lo + 1 < hi) {
+        const mid = (lo + hi) >>> 1;
+        if (frames[mid].snapshot.elapsedMs <= ms) lo = mid;
+        else hi = mid;
+      }
+      const a = frames[lo], b = frames[hi];
+      const from = a.snapshot;
+      if (!b || ms <= from.elapsedMs) return a;
+      const to = b.snapshot;
+      const t = (ms - from.elapsedMs) / (to.elapsedMs - from.elapsedMs);
+      const mix = (x, y) => x + (y - x) * t;
+      // 순위·효과·중계는 기록된 순간에만 바꾸고 위치와 달리기 동작만 연속으로 보간한다.
+      const racers = from.racers.map((r, i) => ({...r, progress: mix(r.progress, to.racers[i].progress)}));
+      return {...a, motionMs: mix(a.motionMs, b.motionMs),
+        snapshot: {...from, racers, elapsedMs: ms, leader: racers[from.leader.idx],
+          overallProgress: mix(from.overallProgress, to.overallProgress)}};
+    }
+    return {record, sample,
+      addEvent(event) { events.push(event); },
+      eventsBetween(start, end) { return events.filter(e => e.elapsedMs > start && e.elapsedMs <= end); },
+      get durationMs() { return frames.at(-1)?.snapshot.elapsedMs ?? 0; },
+      get highlightMs() { return highlightMs ?? 0; }
+    };
+  }
+
+  Object.assign(core, { createRaceReplay, ANIMALS, THEMES, DURATION_MODES, EVENTS, shuffleArray,
     pickUniqueAnimals, createRaceSession });
 })(typeof window === 'undefined' ? globalThis : window);
