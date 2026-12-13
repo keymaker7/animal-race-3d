@@ -256,6 +256,7 @@
     $('cheer').disabled=true;$('cheers').textContent='0';
     $('line').textContent='출발선에 모였어요!';$('progress').firstChild.style.transform='scaleX(0)';
     const ranking=$('ranking');ranking.replaceChildren();
+    ranking.classList.toggle('crowded',activeTeams.length>8);
     const lines=activeTeams.map((g,i)=>{
       const el=node('div');el.append(node('b',i+1),node('i',ANIMALS[g.ani].emoji),node('span',g.name));
       ranking.append(el);return el;
@@ -373,13 +374,15 @@
     order.forEach((r,i)=>{
       const row=node('div','','finish'+(i===speaker?' selected':''));
       const select=button('',()=>{speaker=i;finished.delete(i);timer.reset();drawOrder();});
-      select.append(node('b',r.rank+'위'),node('span',r.emoji),node('span',r.name,'rank-name'));
+      select.append(node('b',r.rank+'위'),node('span',r.emoji,'rank-animal'),node('span',r.name,'rank-name'));
       select.title=r.rank+'위 '+r.name;
       const box=node('input');box.type='checkbox';box.checked=finished.has(i);
       box.setAttribute('aria-label',r.name+' 발표 완료');box.onchange=()=>complete(i,box.checked);
       row.append(select,box);$('finishList').append(row);
     });
-    $('speaker').textContent=speaker<0?'모두 발표했어요!':order[speaker].emoji+' '+order[speaker].name;
+    const current=$('speaker');
+    current.textContent=speaker<0?'모두 발표했어요!':order[speaker].emoji+' '+order[speaker].name;
+    current.title=current.textContent;
     $('presenter').querySelectorAll('button').forEach(el=>el.disabled=speaker<0);
     const selected=$('finishList').children[speaker];
     if(selected)$('finishList').scrollTop=selected.offsetTop-$('finishList').firstChild.offsetTop;

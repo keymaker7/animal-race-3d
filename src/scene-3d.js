@@ -69,31 +69,78 @@
       const w=Math.max(1,visibleRect.right-visibleRect.left);
       const h=Math.max(1,visibleRect.bottom-visibleRect.top);
       const count=closeUp?Math.min(order.length,3):order.length;
-      const rows=count>6?2:1,cols=Math.ceil(count/rows);
-      const font=clamp(Math.min(w/cols/7.2,h/rows/12,width/78),10,28);
-      const labelH=font*2+10;
-      const unit=Math.max(1,Math.min(w/(cols*3.25),(h/rows-labelH)/5.2));
-      const cell=Math.min(w/cols,unit*4.25);
-      const rowH=unit*5.2+labelH;
-      const cx=visibleRect.left+w/2,cy=visibleRect.top+(h+rows*rowH)/2-unit*.25;
-      const slots=order.slice(0,count).map((r,i)=>{
+      // 세로로 긴 휴대폰에서는 한 줄에 세 팀씩 넓게 보여 준다.
+      const portrait=h>w*1.18 && count>3;
+      const rows=portrait?Math.ceil(count/3):count>6?2:1,cols=Math.ceil(count/rows);
+      const cell=w/cols, band=h/rows;
+      const gap=clamp(cell*.052,4,14), maxWidth=Math.max(1,cell-gap);
+      const stacked=cell<Math.min(Math.max(94,width*.155),260) && band>cell*1.12;
+      const font=Math.min(Math.max(26,width*.031)+(count<=5?4:0),64,cell/(stacked?3.65:5.1),band/(stacked?7.4:6));
+      const cx=visibleRect.left+w/2;
+      labels.forEach(el=>{el.hidden=true;});
+      container.style.setProperty('--tag-max',maxWidth+'px');
+      container.style.setProperty('--tag-font',font+'px');
+      container.classList.toggle('stacked-tags',stacked);
+      const slots=order.slice(0,count).map((racer,i)=>{
         const row=Math.floor(i/cols),columns=Math.min(cols,count-row*cols);
         const x=cx+(i%cols-(columns-1)/2)*cell;
-        const base=cy-row*rowH, foot=base-stepHeight(i)*unit;
-        return {row,x,base,foot,racer:r,tag:foot-(headHeight(r.ani)+.22)*unit-7};
-      });
-      layout={slots,unit,cx,cy,cell,rows,rowH,visibleRect};
-      container.style.setProperty('--tag-max',Math.max(1,cell-4)+'px');
-      container.style.setProperty('--tag-font',font+'px');
-      container.classList.toggle('tiny-tags',cell<77);
-      labels.forEach(el=>{el.hidden=true;});
-      slots.forEach(({x,tag,racer},i)=>{
         const el=labels[racer.idx];
         el.hidden=false;el.className='runner-tag'+(i===0?' first':'');
         el.firstChild.textContent=(i+1)+'위';
         el.dataset.rank=i+1;el.dataset.effect='';
-        el.style.transform='translate3d('+x+'px,'+tag+'px,0) translate(-50%,-100%)';
+        el.lastChild.style.removeProperty('--name-size');
+        return {row,x,racer,el};
       });
+      // 실제 한글 글꼴의 너비로 긴 이름만 줄인다. 순위는 모든 칸에서 같은 크기를 유지한다.
+      const scales=slots.map(({el})=>{
+        const name=el.lastChild;
+        return name.scrollWidth>name.clientWidth?(name.clientWidth-1)/name.scrollWidth:1;
+      });
+      slots.forEach(({el},i)=>{
+        const ratio=scales[i];
+        if(ratio>=1)return;
+        // 긴 모둠명은 두세 줄로 나누어 작은 글자와 말줄임을 줄인다.
+        if(ratio<.72){
+          el.classList.add('wrap-name');
+          const lines=ratio<.32?3:2;
+          el.lastChild.style.setProperty('--name-size',clamp(ratio*lines*.88,.38,.8)+'em');
+        }else el.lastChild.style.setProperty('--name-size',ratio+'em');
+      });
+      const tagH=Math.max(...slots.map(({el})=>el.offsetHeight));
+      const arrow=clamp(font*.24,3,10);
+      const unit=Math.max(1,Math.min(cell/3.25,(band-tagH-arrow-4)/5.2));
+      const rowH=Math.min(band,unit*5.2+tagH+arrow+gap);
+      const cy=visibleRect.top+(h+rows*rowH)/2-unit*.25;
+      slots.forEach((slot,i)=>{
+        slot.base=cy-slot.row*rowH;
+        slot.foot=slot.base-stepHeight(i)*unit;
+        const tag=slot.foot-(headHeight(slot.racer.ani)+.22)*unit-arrow;
+        slot.el.style.transform='translate3d('+slot.x+'px,'+tag+'px,0) translate(-50%,-100%)';
+      });
+      layout={slots,unit,cx,cy,cell,rows,rowH,visibleRect};
+    }
+
+    // 두 렌더러에 같은 숫자를 쓴다. 획의 끝을 둥글게 하고 밝은 단상에도 남색 외곽선을 남긴다.
+    const numerals=new Map();
+    function numeral(rank){
+      if(numerals.has(rank))return numerals.get(rank);
+      const plate=document.createElement('canvas');
+      plate.width=512;plate.height=256;
+      const ctx=plate.getContext('2d'),text=String(rank);
+      ctx.font='900 270px "Arial Rounded MT Bold", "Arial Black", "Trebuchet MS", Arial, sans-serif';
+      const m=ctx.measureText(text);
+      ctx.translate(256,128);
+      const scale=Math.min(460/(m.actualBoundingBoxLeft+m.actualBoundingBoxRight),
+        205/(m.actualBoundingBoxAscent+m.actualBoundingBoxDescent));
+      ctx.scale(scale,scale);
+      const x=(m.actualBoundingBoxLeft-m.actualBoundingBoxRight)/2;
+      const y=(m.actualBoundingBoxAscent-m.actualBoundingBoxDescent)/2;
+      ctx.lineJoin='round';ctx.strokeStyle='#102654';ctx.lineWidth=27;
+      ctx.strokeText(text,x,y);
+      ctx.strokeStyle=ctx.fillStyle='#fff';ctx.lineWidth=8;
+      ctx.strokeText(text,x,y);ctx.fillText(text,x,y);
+      numerals.set(rank,plate);
+      return plate;
     }
 
     // 시상식 전용 조명과 관중석 배경은 크기가 변할 때만 그린다.
@@ -131,9 +178,9 @@
     function placeLabels(project) {
       const occupied = [];
       labels.forEach((el,i) => {
-        const r = snapshot?.racers[i], standing = phase === 'podium';
+        const r = snapshot?.racers[i];
         const point = project(i);
-        const rank = standing ? order.findIndex(a => a.idx === i)+1 : r?.liveRank;
+        const rank = r?.liveRank;
         const show = point && point.x > side+5 && point.x < width-5 && point.y > top-22 && point.y < height-bottom+15;
         el.hidden = !show;
         if (!show) return;
@@ -345,6 +392,7 @@
       frontCamera.position.set(center+60,60*Math.tan(tilt),0);
       frontCamera.lookAt(center,0,0);
       frontCamera.updateMatrixWorld();
+      const plates=[];
       let fitted;
       function fitAwards(){
         if(fitted===layout)return;
@@ -356,10 +404,12 @@
         stands.forEach((stand,i)=>{
           const slot=slots[i];
           stand.scale.setScalar(slot?1:0);
+          plates[i].visible=!!slot;
           if(!slot)return;
           const dx=-slot.row*3.6;
           const y=(cy-slot.base)/unit/Math.cos(tilt)+dx*Math.tan(tilt);
           stand.position.set(dx,y,(cx-slot.x)/unit);
+          plates[i].position.set(center+dx+1.19,y+stepHeight(i)*.5,stand.position.z);
           const m=models[slot.racer.idx];
           m.root.scale.setScalar(1);
           m.root.position.set(center+dx,y+stepHeight(i)+.07,stand.position.z);
@@ -545,22 +595,19 @@
         models=groups.map(g=>animal(actors,g.ani));
         podium=group(actors,length+3,0,0);
         // 같은 순위 좌표에 금·은·동 단상과 두 자리까지 표시하는 번호 발판을 조립한다.
-        const numbers=['012345','12','01346','01236','1256','02356','023456','012','0123456','012356'];
+        plates.forEach(removeMesh);
+        plates.length=0;
         stands=groups.map((_,i)=>{
           const stand=group(podium),h=stepHeight(i);
           part(stand,rounded,podiumColor(i),0,h/2,0,2.34,h,3.04);
           part(stand,rounded,i<3?'#fff9df':'#d5faff',0,h,0,2.4,.14,3.1);
           part(stand,rounded,'#153475',0,.025,0,2.31,.12,2.94);
-          const digits=String(i+1);
-          [...digits].forEach((num,col)=>{
-            const label=group(stand,1.185,h*.5,(digits.length-1-2*col)*.31);
-            label.scale.setScalar(Math.min(1.16,h*.86));
-            for(const segment of numbers[num]){
-              const horizontal=segment%3===0;
-              part(label,cube,'#ffffff',0,[.36,.18,-.18,-.36,-.18,.18,0][segment],
-                [0,-.2,-.2,0,.2,.2,0][segment],.07,horizontal?.116:.44,horizontal?.51:.116,false);
-            }
-          });
+          const map=new T.CanvasTexture(numeral(i+1));
+          map.colorSpace=T.SRGBColorSpace;
+          const face=new T.Mesh(new T.PlaneGeometry(h*1.76,h*.88),
+            new T.MeshBasicMaterial({map,transparent:true,depthWrite:false,toneMapped:false}));
+          face.rotation.y=Math.PI/2;
+          awards.add(face);plates.push(face);
           return stand;
         });
         fitted=null;
@@ -766,14 +813,15 @@
         if(phase==='podium'){
           awardsBackdrop(ctx,width,height);
           const {slots,unit}=layout;
+          ctx.imageSmoothingQuality='high';
           ctx.textAlign='center';
           slots.forEach(({x,foot,base,racer},rank)=>{
             ctx.fillStyle=podiumColor(rank);
             ctx.beginPath();ctx.roundRect(x-unit*1.5,foot,unit*3,base-foot,unit*.15);ctx.fill();
             ctx.fillStyle='white';
             ctx.fillRect(x-unit*1.5,foot,unit*3,unit*.13);
-            ctx.font='900 '+unit*.79+'px system-ui';
-            ctx.fillText(rank+1,x,(foot+base)/2+unit*.32);
+            const size=(base-foot)*.87;
+            ctx.drawImage(numeral(rank+1),x-size,foot+(base-foot-size)*.76,2*size,size);
             ctx.font=unit*2.15+'px sans-serif';
             ctx.fillText(racer.emoji,x,foot-unit*(.26+.1*Math.sin(time*3+rank)));
           });
@@ -874,8 +922,12 @@
       if(next==='lobby'||next==='countdown'){snapshot=null;cue=null;focusIds=null;}
       if(next==='podium')resultAt=time;
       else {
-        labels.forEach(el=>{delete el.dataset.rank;});
-        container.classList.remove('tiny-tags');
+        labels.forEach(el=>{
+          delete el.dataset.rank;
+          el.classList.remove('wrap-name');
+          el.lastChild.style.removeProperty('--name-size');
+        });
+        container.classList.remove('stacked-tags');
       }
       reset();measure();
     }
